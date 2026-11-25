@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Environments and local configuration
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Collected data and emulator files
+data/raw/**
+!data/raw/.gitkeep
+data/processed/**
+!data/processed/.gitkeep
+*.sfc
+*.smc
+*.rom
+*.bios
+*.bin
+*.msm
+*.mfm
+*.sav
+*.srm
+*.state
+*.state01
+*.avi
+*.mp4
+*.mov
+
+# Models and training outputs
+models/**
+!models/.gitkeep
+runs/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Local audio recordings
+audio_cues/**
+
+
+# Held-out recordings
+data/test-emulator/
+data/test-camera/

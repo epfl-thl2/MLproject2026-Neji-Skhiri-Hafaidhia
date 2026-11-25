@@ -73,3 +73,9 @@ The project will be evaluated at both the model and system levels.
 ## Project status
 
 The project is in its initial development phase. The first milestone is a reproducible data collection pipeline and a working supervised baseline, followed by camera-based inference and audio guidance. Experimental results and comparisons will be added as the system is evaluated.
+
+## Prototype implementation
+
+The Python prototype is in [`mario-kart-assist/`](mario-kart-assist/). See its [setup and usage guide](mario-kart-assist/README.md) for installation, Mesen export, training, held-out evaluation, camera calibration and audio assistance. Run the documented commands from that folder.
+
+The implementation includes 18 automated tests using synthetic images and video. Real-race model performance, cross-platform Mesen export and iPhone/player testing remain to be validated. Recordings, ROMs, firmware and trained checkpoints are not included.
