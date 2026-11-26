@@ -4,22 +4,21 @@ EPFL Machine Learning project · Screen-based audio assistance for blind and low
 
 ## Objective
 
-Build an ML system that observes Super Mario Kart (SNES, 1992) and provides short audio steering instructions while the player controls the game. An iPhone mounted in front of the television will supply the live video for the final prototype. Training data will initially come from the Mesen emulator.
+Train a model to drive Super Mario Kart (SNES, 1992) from the game screen, then turn its driving decisions into short audio instructions for a blind or low-vision player who keeps full control of the game.
 
-The first baseline predicts three classes from a single screen image: **left**, **straight**, and **right**. Its training targets are observed human controller inputs.
+The model learns in two stages: **imitation learning** from recorded human play in Mesen, then **reinforcement learning** fine-tuning in stable-retro, starting from the imitation weights. The first baseline predicts three classes from a single screen image: **left**, **straight**, and **right**. Using iPhone footage of a TV as input is an optional final improvement.
 
 ```mermaid
 flowchart TD
-    A[Emulator recordings] --> B[Frame and input export]
+    A[Mesen recordings] --> B[Frame and input export]
     B --> C[Recording manifests]
-    C --> D[Baseline CNN training]
-    D --> E[Saved model]
-    F[iPhone video of TV] --> G[Screen rectification]
-    G --> H[Frame preprocessing]
-    E --> I[Steering predictor]
-    H --> I
-    I --> J[Audio cues]
-    J --> K[Player]
+    C --> D[Imitation CNN training]
+    D --> E[RL fine-tuning in stable-retro]
+    E --> F[Driving policy]
+    F --> G[Cue policy]
+    G --> H[Audio cues]
+    H --> I[Player]
+    J[Optional: iPhone video of TV] -.-> F
 ```
 
 ## Week 1 · Standardize the setup
@@ -29,16 +28,18 @@ Agree on the settings below before collecting the dataset. Every group member sh
 | Setting | Initial choice |
 | --- | --- |
 | Game | Super Mario Kart (1992), SNES |
-| Region | NTSC-US proposed; confirm together |
-| Emulator | Mesen 2.1.1 for macOS and Windows |
+| Region | NTSC (USA ROM); Mesen SNES region setting left on Auto |
+| Emulator | Mesen 2.2.0 for macOS and Windows |
 | Game mode | Time Trial |
 | First track | Mario Circuit 1 |
-| Character | Mario proposed; confirm together |
+| Character | Mario |
 | ROM identity | Matching SHA-256 hash on all three computers |
 | DSP-1 firmware | Matching file hash if required by the emulator |
 | Export frame stride | 6 emulated frames (approximately 10 Hz for NTSC) |
-
-Download the pinned emulator release from [Mesen 2.1.1](https://github.com/SourMesen/Mesen2/releases/tag/2.1.1). Choose the correct OS and CPU architecture. On macOS, install SDL2 with `brew install sdl2`. Keep your game and firmware files outside this Git repository. Compare file hashes across the group.
+| Overscan (SNES) | Top 7, Bottom 8, Left 0, Right 0 |
+| Screenshot size | 256 × 224, verified with `smoke_test.lua` |
+| Video filter | None; do not change video settings once collection starts |
+| Key mapping | Free choice per person: the scripts record SNES buttons, not keys |
 
 On macOS:
 
@@ -59,6 +60,7 @@ Get-FileHash "C:\path\to\game.sfc" -Algorithm SHA256
 - [ ] Everyone can finish a Time Trial with the agreed track and character.
 - [ ] A movie recording made on macOS replays correctly on Windows, or vice versa, with the same race outcome and finishing time.
 - [ ] The Lua smoke test succeeds on each computer, including during movie playback.
+- [ ] `smoke_test.png` is 256 × 224 on each computer.
 - [ ] A Git repository and shared storage folder have been created for the group.
 
 ## Repository layout
@@ -97,6 +99,10 @@ mario-kart-assist/
 └── tests/
     ├── test_manifest.py
     ├── test_audio.py
+    ├── test_cli.py
+    ├── test_evaluation.py
+    ├── test_telemetry.py
+    ├── test_video.py
     └── test_model.py
 ```
 
@@ -120,7 +126,7 @@ The training module handles training, class weights, validation metrics and chec
 
 ## Python environment
 
-Use Python 3.11 or 3.12 across the group. From the repository root:
+Use Python 3.11, 3.12 or 3.13 across the group (tests verified on 3.13). From the repository root:
 
 ### macOS / Linux
 
@@ -134,7 +140,7 @@ python -m pip install -e '.[live]'
 ### Windows PowerShell
 
 ```powershell
-py -3.12 -m venv .venv
+py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -e ".[live]"
@@ -163,18 +169,19 @@ Run the same test during movie playback to verify that recorded controller input
 
 ## Data collection pilot (after Week 1)
 
-1. Record two or three complete Time Trial races with the agreed settings.
+1. Record two or three complete Time Trial races with the agreed settings. Drive naturally: there is no need to hold the accelerator at all times. The export records every pressed button in `pressed_buttons`, so accelerate, brake and hop can become extra outputs later without re-recording.
 2. Load `scripts/mesen/export_session.lua`. Set `SESSION_ID` to a unique name for the race, such as `amine_mariocircuit1_001`.
 3. Start the script during race gameplay and stop it at the finish. Try exporting during replay once the smoke test confirms input playback support. The script writes PNG screenshots and a CSV of observed button states and steering labels to the folder printed in the log.
-4. Copy each session's files into a separate folder in `data/raw/`. Keep frames and their manifest together.
-5. Manually examine a series of frames and their labels. Confirm direction mapping, frame/input alignment and exclusion of menus before scaling up collection.
+4. Move each session's files into `data/raw/<session_id>/` with `python scripts/move_session.py <session_id>`. It finds Mesen's export folder, moves the manifest and screenshots, and checks that they match.
+5. Run `python scripts/filter_sessions.py`. It copies each new session to `data/processed/<session_id>/`, keeping only frames where the race timer is running (no countdown, no finish screen). `data/raw/` is never modified; use `--force` to rebuild everything after changing the filter.
+6. Manually examine a series of frames and their labels. Confirm direction mapping, frame/input alignment and exclusion of menus before scaling up collection.
 
 The export script is a starter implementation. Verify it in the chosen Mesen release on both operating systems before collecting the full dataset.
 
 See [data/README.md](data/README.md) for the CSV format and naming convention.
 
 ```bash
-python -m kart_assist inspect --data data/raw --check-images
+python -m kart_assist inspect --data data/processed --check-images
 ```
 
 This checks for missing screenshot files, invalid labels and duplicate session/frame pairs, and shows class counts. `--check-images` additionally decodes every screenshot, reports image dimensions and per-session counts, and flags byte-identical images across sessions. Review these flags before training: copied recordings can leak across splits, while identical static frames may be legitimate. Training requires at least two distinct sessions and all three action classes in the training split.
@@ -182,7 +189,7 @@ This checks for missing screenshot files, invalid labels and duplicate session/f
 ## Train the first model
 
 ```bash
-python -m kart_assist train --data data/raw --config configs/baseline.toml --output models/baseline.pt
+python -m kart_assist train --data data/processed --config configs/baseline.toml --output models/baseline.pt
 ```
 
 The model uses 128 × 112 RGB input images by default, three convolutional blocks, and a three-class output. Weighted cross-entropy addresses class imbalance. The best validation checkpoint is selected using macro-F1. A JSON report contains accuracy, macro-F1, per-class precision/recall/F1, confusion matrix, the training-set majority-class baseline evaluated on validation, and the train/validation session IDs. Checkpoints embed those session IDs, the training configuration and best epoch.
@@ -214,7 +221,7 @@ Example output format:
 {"steering": "left", "confidence": 0.83}
 ```
 
-## Live camera and audio
+## Live camera and audio (optional, last improvement)
 
 The initial inference pipeline runs on a computer and accepts a camera device index, video file, or OpenCV-compatible stream URL. The iPhone-to-computer transport method still needs to be selected and tested with the team's hardware.
 
@@ -259,13 +266,40 @@ By default, directions are communicated as short tones with different pitches. F
 - Measure camera-to-audio latency.
 - With player feedback, evaluate lap completion, time, off-track events, recovery and instruction comprehension.
 
+## Reinforcement learning stage (after the imitation baseline)
+
+Mesen is used to record demonstrations. RL needs an environment that Python can step through faster than real time, without a window and with many copies in parallel, so the RL stage uses [stable-retro](https://github.com/Farama-Foundation/stable-retro) with a Super Mario Kart integration (a community integration exists: [gym-SuperMarioKart-Snes](https://github.com/esteveste/gym-SuperMarioKart-Snes); it targets an older gym-retro version and will need adapting).
+
+1. **Environment check (do early).** Install stable-retro (Linux or WSL2 on Windows), add the integration and confirm it loads your ROM, returns frames and produces a reward. Integrations usually expect an exact ROM version.
+2. **Frame match.** Compare a stable-retro frame with a Mesen screenshot of the same scene. Both must be 256 × 224 and look the same, otherwise imitation weights will not transfer. If they differ, record demonstrations directly in stable-retro instead.
+3. **Reward.** Use progress along the track (checkpoint or lap counters in game memory), with a penalty for going backwards or off track.
+4. **Action space.** Use the same discrete actions as the imitation model's output, so its weights initialise the RL policy.
+5. **Training.** PPO with parallel environments and frame skipping, initialised from the imitation checkpoint. A penalty for diverging from the imitation policy can stabilise early training.
+6. **Comparison.** Report lap times and off-track events for the imitation policy and the RL policy driving on their own.
+
+## Compute resources
+
+The imitation baseline (about 155k parameters, 128 × 112 inputs, under 100k frames) trains on a laptop CPU. GPU access is needed for the RL stage, where most of the cost is running emulator instances in parallel.
+
+Request through the course TAs (Izar, SCITAS's GPU cluster for courses):
+
+| Resource | Per job | Why |
+| --- | --- | --- |
+| GPU | 1 × V100 (32 GB) | PPO updates and imitation experiments; the model is small, so one GPU is enough |
+| CPU cores | 16–20 | One emulator instance per core for parallel environments |
+| RAM | 32–64 GB | Parallel environments and rollout buffers |
+| Storage | about 50 GB | Demonstrations, checkpoints and logs |
+| Total budget | about 150–200 GPU-hours until the deadline | Roughly 20–30 RL runs of 10–20 M frames each, plus imitation experiments |
+
+These are estimates. Measure the environment's frames per second during the environment check and update this table.
+
 ## Team workflow
 
 | Workstream | Initial responsibility |
 | --- | --- |
 | Emulator and training data | Recording reproducibility, export and label quality |
 | ML model and evaluation | Dataset, baseline, validation and experiments |
-| Camera and accessibility | iPhone capture, screen rectification, audio and testing |
+| RL and advice | stable-retro environment, reward, RL training, audio cues and player testing |
 
 Assign one workstream to each teammate. Everyone contributes recordings once the pilot passes.
 
@@ -275,4 +309,4 @@ Keep code in GitHub or EPFL GitLab, and keep recordings in a shared folder. Init
 
 Implemented and covered by automated tests: manifest loading and image auditing, session-based splitting, CNN training, checkpoint prediction, held-out evaluation, majority baseline, saved perspective calibration, cue filtering and local latency reporting.
 
-Still requires team data or hardware: the Week 1 cross-platform Mesen/replay checks, frame/input alignment verification, real race collection and model training, iPhone transport selection, camera-domain evaluation, end-to-end latency measurement, and accessibility testing with players. No real-race accuracy or successful player lap completion has been established by the synthetic tests.
+Not implemented yet: the stable-retro environment, reward and RL training. Still requires team data or hardware: frame/input alignment verification, real race collection and model training, accessibility testing with players and, optionally, iPhone transport selection and camera-domain evaluation. No real-race accuracy or successful player lap completion has been established by the synthetic tests.

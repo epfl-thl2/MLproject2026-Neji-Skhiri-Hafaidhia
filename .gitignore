@@ -40,6 +40,8 @@ data/processed/**
 *.avi
 *.mp4
 *.mov
+*.mmo
+*.mss
 
 # Models and training outputs
 models/**

@@ -1,81 +1,96 @@
 # Mario Kart Assist
 
-**Real-time audio guidance for blind and low-vision players**  
+**Learning to drive Super Mario Kart, then coaching blind and low-vision players**  
 EPFL Machine Learning Project (2026)
 
 ## Overview
 
-Video games often rely on visual information that can be difficult or impossible for blind and low-vision players to access. This project explores how machine learning can transform the visual information of **Super Mario Kart (SNES, 1992)** into short, actionable audio instructions.
+Video games often rely on visual information that blind and low-vision players cannot access. This project trains a model to drive **Super Mario Kart (SNES, 1992)** from the game screen, and then turns the model's driving decisions into short audio instructions such as **"left"**, **"right"** and **"straight"** for a human player who keeps full control of the game.
 
-The proposed system uses an iPhone mounted in front of a television to observe gameplay in real time. By analyzing the captured images, it aims to guide the player through the track with instructions such as **“left”, “right” and “straight”**. The player retains full control of the game using the controller.
+The model learns in two stages:
+
+1. **Imitation learning.** A convolutional network learns to copy human driving from recorded (frame, controller input) pairs.
+2. **Reinforcement learning.** The imitation policy is used as the starting point for an agent that keeps improving by playing the game itself, rewarded for progress along the track.
+
+The resulting policy does not play the game for the user. Its predicted actions are converted into timed audio cues.
 
 ## System architecture
 
 ```mermaid
 flowchart TD
-    A[Emulator gameplay] --> B[Frames and controller inputs]
-    B --> C[Model training]
-    C --> D[Trained steering model]
-    E[iPhone camera] --> F[Screen rectification and preprocessing]
-    F --> G[Real-time inference]
-    D --> G
+    A[Human gameplay in Mesen] --> B[Frames and controller inputs]
+    B --> C[Imitation learning: CNN policy]
+    C --> D[RL fine-tuning in stable-retro]
+    D --> E[Trained driving policy]
+    E --> F[Action probabilities]
+    F --> G[Cue policy: confidence and timing]
     G --> H[Audio guidance]
     H --> I[Player]
+    J[Optional: iPhone camera of TV] -.-> F
 ```
 
 The system has three main components:
 
-- **Visual perception:** capture the game screen, correct perspective distortion and preprocess images into a consistent representation.
-- **Steering prediction:** use a trained machine learning model to estimate the appropriate steering direction from the observed gameplay.
-- **Audio guidance:** translate predictions into short spoken commands or distinct tones, with confidence filtering and controlled repetition to avoid overwhelming the player.
+- **Driving policy:** a CNN that maps a game frame to a driving action, trained first by imitation and then improved with reinforcement learning.
+- **Advice layer:** converts the policy's action probabilities into spoken commands or distinct tones, with confidence filtering and controlled repetition so the player is not overwhelmed.
+- **Optional camera input:** if time allows, the same policy is fed with iPhone footage of a TV instead of emulator frames.
 
 ## Data collection
 
-Training data will be generated from recorded gameplay in the Mesen 2 emulator. Each recording will associate game frames with synchronized controller inputs. Initial experiments will focus on Time Trial mode on Mario Circuit 1, using consistent game and emulator configurations.
+Demonstrations are recorded in the Mesen 2.2.0 emulator. Each race is recorded as a movie and replayed with a Lua export script that saves screenshots and the controller state for every sampled frame. Initial collection uses Time Trial mode on Mario Circuit 1 with fixed game and emulator settings, so that steering depends only on the track and not on opponents or items.
 
-Every recording will have a unique session identifier. Complete recording sessions will be assigned to independent training and validation splits to reduce information leakage between visually similar consecutive frames. The dataset will include normal driving, steering corrections and recovery situations.
+Players drive naturally, including braking, hopping and releasing the accelerator. The export script records every pressed button, so the action space can be extended beyond steering without re-recording.
 
-A separate evaluation dataset captured with the iPhone will be used to investigate how well models trained on emulator images generalize to real television footage.
+Every recording has a unique session identifier. Complete sessions are assigned to training or validation splits to avoid leakage between near-identical consecutive frames. The dataset includes normal driving, steering corrections and recoveries.
 
 ## Machine learning approach
 
-The initial baseline is a supervised convolutional neural network (CNN) trained to classify steering actions into three categories: left, straight and right.
+### Stage 1: imitation learning (behavioural cloning)
 
-The baseline will use normalized RGB images and class-weighted cross-entropy to address the imbalance between steering actions. Predictions will be evaluated against simple reference methods before investigating more advanced approaches.
+The baseline is a supervised CNN that classifies the steering action (left, straight, right) from a single frame, trained with class-weighted cross-entropy. Additional heads for accelerate and hop can be added from the recorded button data. It is compared against a majority-class baseline on unseen sessions.
 
-Further experiments will explore temporal information across consecutive frames and anticipation of upcoming turns. An important research question is how far in advance an instruction should be delivered to account for camera processing, model inference, audio playback and the player's reaction time.
+This stage is a complete result on its own: its predictions can already drive the advice layer.
 
-## Real-world deployment
+### Stage 2: reinforcement learning fine-tuning
 
-The final prototype will process video from a fixed iPhone camera viewing the television. Screen rectification will compensate for the camera angle before frames are passed to the model. The live system is designed to rely on visible gameplay information.
+The imitation policy initialises an agent trained with PPO in [stable-retro](https://github.com/Farama-Foundation/stable-retro), a Gymnasium interface to retro emulators, using a Super Mario Kart integration. The reward is based on progress along the track, read from game memory. The RL action space matches the imitation model's output so that its weights can be reused. A penalty for diverging too far from the imitation policy can keep early training stable.
 
-The difference between clean emulator images and physical camera recordings is a central challenge. Reflections, lighting, motion blur, display artifacts and camera latency may affect prediction accuracy. We will investigate preprocessing and data augmentation techniques to improve robustness across these conditions.
+Mesen is used for recording demonstrations; stable-retro is used for RL because it can run many game instances in parallel, faster than real time and without a window. Frames from both emulators must match (256 × 224 SNES output) before the imitation weights are reused.
+
+### Stage 3: from policy to advice
+
+The policy's action probabilities are converted into audio cues. An important research question is how far in advance an instruction must be given to account for inference time, audio playback and the player's reaction time.
 
 ## Evaluation
 
-The project will be evaluated at both the model and system levels.
-
 | Aspect | Evaluation criteria |
 | --- | --- |
-| Steering classification | Accuracy, macro-F1, per-class metrics and confusion matrix |
-| Generalization | Performance on unseen recording sessions and iPhone-captured gameplay |
-| Real-time performance | End-to-end latency and prediction frequency |
-| Accessibility | Clarity, timing and frequency of audio instructions |
-| Gameplay assistance | Lap completion, off-track incidents and recovery from steering errors |
+| Imitation policy | Accuracy, macro-F1, per-class metrics and confusion matrix on unseen sessions |
+| Driving performance | Lap time, lap completion and off-track events when the policy drives (imitation vs. RL) |
+| Advice quality | Agreement between cues and good driving; cue timing and frequency |
+| Accessibility | Clarity and usefulness of the instructions for players |
+| Optional camera | Performance drop on iPhone footage of the TV |
 
 ## Technology stack
 
-- Super Mario Kart (SNES, 1992) and Mesen 2
-- Python, PyTorch and NumPy
-- OpenCV and Pillow for image and video processing
+- Super Mario Kart (SNES, 1992), Mesen 2.2.0 for demonstrations
+- stable-retro and a PPO implementation for reinforcement learning
+- Python, PyTorch, NumPy and Pillow
+- OpenCV for the optional camera pipeline
 - Short spoken instructions and audio tones for player feedback
 
 ## Project status
 
-The project is in its initial development phase. The first milestone is a reproducible data collection pipeline and a working supervised baseline, followed by camera-based inference and audio guidance. Experimental results and comparisons will be added as the system is evaluated.
+The project is in its initial development phase. Milestones, in order:
+
+1. Reproducible demonstration collection and a working imitation baseline.
+2. Advice layer driven by the imitation policy.
+3. stable-retro environment with a track-progress reward.
+4. RL fine-tuning from the imitation policy.
+5. Optional: camera-based inference.
 
 ## Prototype implementation
 
-The Python prototype lives at the repository root. See the [setup and usage guide](SETUP.md) for installation, Mesen export, training, held-out evaluation, camera calibration and audio assistance. Run the documented commands from the repository root.
+The Python prototype lives at the repository root. See the [setup and usage guide](SETUP.md) for installation, Mesen export, training, evaluation and audio assistance. Run the documented commands from the repository root.
 
-The implementation includes 18 automated tests using synthetic images and video. Real-race model performance, cross-platform Mesen export and iPhone/player testing remain to be validated. Recordings, ROMs, firmware and trained checkpoints are not included.
+The current code implements Stage 1 and the advice layer, with 18 automated tests on synthetic data. The RL stage is not implemented yet. Recordings, ROMs, firmware and trained checkpoints are not included.
