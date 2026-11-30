@@ -1,0 +1,13 @@
+# Experiment: class_weighting="inverse", label_shift=1 (0.1 s ahead). Everything else as baseline.toml.
+[training]
+image_width = 128
+image_height = 112
+batch_size = 64
+epochs = 10
+learning_rate = 0.001
+validation_fraction = 0.2
+seed = 42
+device = "auto"
+splits_file = "data/splits.csv"
+class_weighting = "inverse"
+label_shift = 1

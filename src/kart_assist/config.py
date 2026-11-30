@@ -14,6 +14,12 @@ class TrainingConfig:
     validation_fraction: float = 0.2
     seed: int = 42
     device: str = "auto"
+    splits_file: str = ""  # CSV assigning each session to train/validation/test; empty = random split
+    class_weighting: str = "inverse"  # "inverse", "sqrt" (gentler) or "none"
+    label_shift: int = 0  # predict the input this many sampled frames later (1 = 0.1 s)
+    frame_stack: int = 1  # number of consecutive screenshots (0.1 s apart) given to the model
+    predict_hop: bool = False  # second output: hold R (hop / power-slide) or not
+    hop_loss_weight: float = 1.0  # weight of the hop loss next to the steering loss
 
     def __post_init__(self) -> None:
         if min(self.image_width, self.image_height) < 16:
@@ -24,6 +30,14 @@ class TrainingConfig:
             raise ValueError("Learning rate must be positive.")
         if not 0 < self.validation_fraction < 1:
             raise ValueError("Validation fraction must be between 0 and 1.")
+        if self.class_weighting not in ("inverse", "sqrt", "none"):
+            raise ValueError('class_weighting must be "inverse", "sqrt" or "none".')
+        if not 0 <= self.label_shift <= 20:
+            raise ValueError("label_shift must be between 0 and 20 sampled frames.")
+        if not 1 <= self.frame_stack <= 4:
+            raise ValueError("frame_stack must be between 1 and 4.")
+        if self.hop_loss_weight < 0:
+            raise ValueError("hop_loss_weight must be zero or positive.")
 
     @classmethod
     def from_file(cls, path: Path) -> "TrainingConfig":

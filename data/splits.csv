@@ -1,0 +1,13 @@
+session_id,split,driver,style
+neji_mariocircuit1_001,train,neji,clean
+neji_mariocircuit1_002,validation,neji,clean
+neji_mariocircuit1_003,train,neji,clean
+neji_mariocircuit1_004,train,neji,messy
+neji_mariocircuit1_005,validation,neji,messy
+neji_mariocircuit1_006,test,neji,clean
+neji_mariocircuit1_007,train,neji,clean
+neji_mariocircuit1_008,train,neji,clean
+neji_mariocircuit1_009,train,neji,clean
+neji_mariocircuit1_010,validation,neji,clean
+neji_mariocircuit1_011,train,neji,clean
+neji_mariocircuit1_012,test,neji,clean

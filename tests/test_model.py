@@ -16,6 +16,7 @@ class ModelTests(unittest.TestCase):
         from kart_assist.training import train
 
         self.assertEqual(tuple(SteeringCNN()(torch.zeros(2, 3, 32, 32)).shape), (2, 3))
+        self.assertEqual(tuple(SteeringCNN(3)(torch.zeros(2, 9, 32, 32)).shape), (2, 3))
         # Synthetic solid images exercise the plumbing without requiring game data.
         with TemporaryDirectory() as folder:
             root = Path(folder)

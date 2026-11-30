@@ -186,11 +186,86 @@ python -m kart_assist inspect --data data/processed --check-images
 
 This checks for missing screenshot files, invalid labels and duplicate session/frame pairs, and shows class counts. `--check-images` additionally decodes every screenshot, reports image dimensions and per-session counts, and flags byte-identical images across sessions. Review these flags before training: copied recordings can leak across splits, while identical static frames may be legitimate. Training requires at least two distinct sessions and all three action classes in the training split.
 
+## Train, validation and test split
+
+Every session belongs to exactly one split, recorded in `data/splits.csv` (kept in git so the whole team uses the same split):
+
+```
+session_id,split,driver,style
+neji_mariocircuit1_001,train,neji,clean
+neji_mariocircuit1_005,validation,neji,messy
+```
+
+- **train**: used to fit the model.
+- **validation**: used to pick the best epoch and compare runs.
+- **test**: never used during training. Scored only with `evaluate --split test`, a few times, for the final numbers.
+
+Splits are assigned by a fixed rule, not by hand: within each driver and style, races take turns through *train, validation, train, test, train, train* (about 67 / 17 / 17%). A session never changes split once assigned, so runs stay comparable as data grows. `style` is `clean` or `messy` (deliberate off-track or wall hits), so results can be reported per style.
+
+### Each time you add races
+
+```bash
+python scripts/move_session.py <session_id>          # once per new race
+python scripts/filter_sessions.py                    # builds data/processed for new races
+python scripts/update_splits.py                      # assigns new races (all clean)
+python scripts/update_splits.py --messy <session_id> # instead, for races with deliberate mistakes
+git add data/splits.csv && git commit -m "Add sessions to splits"
+```
+
+Teammates pull the updated `data/splits.csv` before training. Training refuses to run if a session in the data folder is missing from the file.
+
 ## Train the first model
 
 ```bash
 python -m kart_assist train --data data/processed --config configs/baseline.toml --output models/baseline.pt
 ```
+
+With `configs/baseline.toml`, training reads `data/splits.csv`: train sessions are fitted, validation sessions select the best epoch, and test sessions are left out. The report adds `validation_by_style` (scores of the best epoch on clean and messy races separately) and lists the excluded test sessions. Without `--config`, a random 20% session split is used instead.
+
+To continue from an earlier model instead of a random one (a warm start), add `--init`:
+
+```bash
+python -m kart_assist train --data data/processed --config configs/baseline.toml --init models/baseline_v2.pt --output models/v3.pt
+```
+
+Training refuses a starting model that was trained on any current validation or test race (directly or through the model it started from), or that used a test race to pick its epoch. `--output` must be a new file. Use warm starts for quick updates after adding races; train from scratch when comparing settings, so differences come from the change being tested.
+
+### Experiments: class weights and label shift
+
+Two settings in the training configuration change what the model learns:
+
+- `class_weighting`: `"inverse"` (default) weights each class by its inverse frequency; `"sqrt"` is gentler (fewer false turns); `"none"` uses equal weights.
+- `label_shift`: pair each screenshot with the input made this many sampled frames later (1 = 0.1 s). The model then predicts the upcoming input, which is what timed audio advice needs. Evaluation applies the same shift automatically.
+
+`configs/experiments/` holds one config per combination (`inverse` or `sqrt`, shift 0 to 3); `baseline_v2` is the `inverse`, shift 0 reference. Run them all from scratch and compare:
+
+```powershell
+Get-ChildItem configs\experiments\*.toml | ForEach-Object { python -m kart_assist train --data data\processed --config $_.FullName --output "models\$($_.BaseName).pt" }
+python scripts/compare_runs.py
+```
+
+`compare_runs.py` prints one table of every `models/*.metrics.json`, sorted by validation macro-F1, with per-class F1, right-turn precision and clean/messy scores. Differences below about 0.02 are within run-to-run noise.
+
+A third setting, `frame_stack` (1 to 4), gives the model the last screenshots, 0.1 s apart, stacked together, so it can see motion (speed, rotation, being stuck). The first frames of a race are padded by repeating the earliest one. Stacked models must receive one frame per 0.1 s at prediction time, which the driving test and the live assistant do. Training reads 2 to 3 times more images, so it takes longer. `configs/experiments/sqrt_shift0_stack2.toml` and `sqrt_shift0_stack3.toml` compare stacking against `sqrt_shift0`.
+
+`frame_stack = 2` with `sqrt` weights is now the reference (`configs/baseline.toml`): offline it ties `sqrt_shift0`, but in the driving test it finished 5 laps in 1:34.9 instead of 2:37.1 (the single-frame model got stuck on a pipe).
+
+`predict_hop = true` adds a second output: the probability that the player presses **R or L** (hop / power slide) in that frame. Steering stays a three-class output, so hop models load into all existing tools and warm-starting from a steering-only model works (only the hop layer starts fresh). `hop_loss_weight` (default 1.0) balances the two losses. Reports gain a `hop` block (precision, recall, F1 for "hop"). The driving test presses R when the hop probability is above 0.5.
+
+```bash
+python -m kart_assist train --data data/processed --config configs/experiments/stack2_hop.toml --output models/stack2_hop.pt --init models/sqrt_shift0_stack2.pt
+python scripts/drive_retro.py --checkpoint models/stack2_hop.pt          # WSL
+```
+
+### Where the model looks
+
+```bash
+python scripts/explain.py --checkpoint models/sqrt_shift0.pt                 # 12 frames per validation race
+python scripts/explain.py --checkpoint models/sqrt_shift0.pt --mistakes      # only frames it gets wrong
+python scripts/explain.py --checkpoint models/sqrt_shift0.pt --split test --per-race 16
+```
+
+Grad-CAM heat maps colour in red the areas that pushed the model toward its answer. Results go to `runs/explain/<model>/`: image sheets, `attention.csv` per frame, and `summary.json` with the share of attention on the kart, the road view and the map, compared with each region's size on screen (`attention_vs_size`). A high value on the kart suggests the model copies the kart's lean rather than reading the road. Heat maps are approximate (a coarse grid): read them as "roughly where".
 
 The model uses 128 × 112 RGB input images by default, three convolutional blocks, and a three-class output. Weighted cross-entropy addresses class imbalance. The best validation checkpoint is selected using macro-F1. A JSON report contains accuracy, macro-F1, per-class precision/recall/F1, confusion matrix, the training-set majority-class baseline evaluated on validation, and the train/validation session IDs. Checkpoints embed those session IDs, the training configuration and best epoch.
 
@@ -198,7 +273,13 @@ Compare performance against the majority-class baseline and evaluate on complete
 
 ## Evaluate unseen sessions
 
-Keep final test races in a separate directory, outside the directory passed to `train`. Do not tune settings using final test results. Evaluate emulator and camera sessions separately to measure the camera domain gap:
+Score the test races of the splits file (do not tune settings using these results):
+
+```bash
+python -m kart_assist evaluate --checkpoint models/baseline.pt --data data/processed --split test --output runs/test-evaluation.json
+```
+
+The report includes `per_style` scores. Races kept in separate directories can also be evaluated directly, for example to measure the camera domain gap:
 
 ```bash
 python -m kart_assist evaluate --checkpoint models/baseline.pt --data data/test-emulator --output runs/emulator-evaluation.json
@@ -266,16 +347,22 @@ By default, directions are communicated as short tones with different pitches. F
 - Measure camera-to-audio latency.
 - With player feedback, evaluate lap completion, time, off-track events, recovery and instruction comprehension.
 
-## Reinforcement learning stage (after the imitation baseline)
+## Reinforcement learning stage
 
-Mesen is used to record demonstrations. RL needs an environment that Python can step through faster than real time, without a window and with many copies in parallel, so the RL stage uses [stable-retro](https://github.com/Farama-Foundation/stable-retro) with a Super Mario Kart integration (a community integration exists: [gym-SuperMarioKart-Snes](https://github.com/esteveste/gym-SuperMarioKart-Snes); it targets an older gym-retro version and will need adapting).
+Mesen is used to record demonstrations; RL runs in [stable-retro](https://github.com/Farama-Foundation/stable-retro) (Linux or WSL2) with the [gym-SuperMarioKart-Snes](https://github.com/esteveste/gym-SuperMarioKart-Snes) integration, state `MarioCircuit_M` (Time Trial). Its frames match Mesen pixel for pixel after a colour correction that `kart_assist.rl` applies, so imitation weights transfer.
 
-1. **Environment check (do early).** Install stable-retro (Linux or WSL2 on Windows), add the integration and confirm it loads your ROM, returns frames and produces a reward. Integrations usually expect an exact ROM version.
-2. **Frame match.** Compare a stable-retro frame with a Mesen screenshot of the same scene. Both must be 256 × 224 and look the same, otherwise imitation weights will not transfer. If they differ, record demonstrations directly in stable-retro instead.
-3. **Reward.** Use progress along the track (checkpoint or lap counters in game memory), with a penalty for going backwards or off track.
-4. **Action space.** Use the same discrete actions as the imitation model's output, so its weights initialise the RL policy.
-5. **Training.** PPO with parallel environments and frame skipping, initialised from the imitation checkpoint. A penalty for diverging from the imitation policy can stabilise early training.
-6. **Comparison.** Report lap times and off-track events for the imitation policy and the RL policy driving on their own.
+- **Environment** (`src/kart_assist/rl.py`, `KartEnv`): one decision every 6 frames (0.1 s, as in training), accelerator always held, actions = left / straight / right (× hop for hop models). The observation is the same preprocessed, stacked image the imitation model sees.
+- **Reward**: +1 per track checkpoint passed (30 per lap, 150 per race), −0.01 per decision (finish sooner), −0.05 per decision off the road, −0.5 per wall hit. An episode ends after 5 laps, 5 s without progress, or 150 s.
+- **Training** (`scripts/train_rl.py`): PPO with parallel games. The policy starts from the imitation checkpoint, the value estimate is trained alone for the first updates (`--critic-warmup`), and a penalty (`--bc-weight`) keeps the policy close to the imitation model so it improves instead of forgetting. Every few updates the policy drives one full race greedily; the best race (finished, then fastest) is saved.
+
+```bash
+# in WSL, project venv active
+uv pip install gymnasium   # once, if missing
+python scripts/train_rl.py --init models/sqrt_shift0_stack2.pt --name stack2_rl --minutes 120 --envs 8
+python scripts/drive_retro.py --checkpoint runs/rl/stack2_rl/best.pt
+```
+
+Outputs go to `runs/rl/<name>/`: `best.pt` and `last.pt` (normal checkpoints, usable by every other tool), `log.csv` (losses per update) and `evaluations.csv` (greedy race progress, time, off-road share, wall hits). Use as many `--envs` as CPU cores; on a cluster node, 16 to 20.
 
 ## Compute resources
 
@@ -309,4 +396,4 @@ Keep code in GitHub or EPFL GitLab, and keep recordings in a shared folder. Init
 
 Implemented and covered by automated tests: manifest loading and image auditing, session-based splitting, CNN training, checkpoint prediction, held-out evaluation, majority baseline, saved perspective calibration, cue filtering and local latency reporting.
 
-Not implemented yet: the stable-retro environment, reward and RL training. Still requires team data or hardware: frame/input alignment verification, real race collection and model training, accessibility testing with players and, optionally, iPhone transport selection and camera-domain evaluation. No real-race accuracy or successful player lap completion has been established by the synthetic tests.
+Also implemented: label shift, frame stacking, hop output, Grad-CAM explanations, the stable-retro driving test and PPO fine-tuning (`scripts/train_rl.py`). Still requires team data or hardware: frame/input alignment verification, real race collection and model training, accessibility testing with players and, optionally, iPhone transport selection and camera-domain evaluation. No real-race accuracy or successful player lap completion has been established by the synthetic tests.

@@ -1,0 +1,18 @@
+# Experiment: stack2 + hop output (hold R to hop / power-slide). Same settings as
+# sqrt_shift0_stack2.toml otherwise. Train from scratch for a fair comparison, or add
+# --init models/sqrt_shift0_stack2.pt to start from the stack2 weights.
+[training]
+image_width = 128
+image_height = 112
+batch_size = 64
+epochs = 10
+learning_rate = 0.001
+validation_fraction = 0.2
+seed = 42
+device = "auto"
+splits_file = "data/splits.csv"
+class_weighting = "sqrt"
+label_shift = 0
+frame_stack = 2
+predict_hop = true
+hop_loss_weight = 1.0

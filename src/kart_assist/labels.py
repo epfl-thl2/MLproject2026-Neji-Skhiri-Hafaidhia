@@ -27,3 +27,5 @@ def steering_from_buttons(left: bool, right: bool) -> Steering | None:
 class Prediction:
     steering: Steering
     confidence: float
+    hop: bool | None = None               # hop models only: hold R?
+    hop_probability: float | None = None

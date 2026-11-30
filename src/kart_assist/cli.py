@@ -20,7 +20,7 @@ def train_model(args):
     from kart_assist.training import train
 
     config = TrainingConfig.from_file(args.config) if args.config else TrainingConfig()
-    report = train(args.data, args.output, config)
+    report = train(args.data, args.output, config, args.init)
     print(json.dumps(report["best_validation"], indent=2))
     print(f"Checkpoint: {args.output}")
 
@@ -29,7 +29,8 @@ def evaluate_model(args):
     from kart_assist.evaluation import evaluate_checkpoint, write_report
 
     report = evaluate_checkpoint(args.checkpoint, args.data, args.device,
-                                 args.batch_size, args.allow_overlap)
+                                 args.batch_size, args.allow_overlap,
+                                 args.split, args.splits_file)
     if args.output:
         write_report(args.output, report)
     print(json.dumps(report, indent=2))
@@ -118,6 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
     training.add_argument("--data", type=Path, default=Path("data/raw"))
     training.add_argument("--config", type=Path, help="Optional TOML training configuration")
     training.add_argument("--output", type=Path, default=Path("models/baseline.pt"))
+    training.add_argument("--init", type=Path,
+                          help="Start from this checkpoint's weights instead of a random model")
     training.set_defaults(handler=train_model)
 
     evaluation = commands.add_parser("evaluate", help="Evaluate a checkpoint on unseen sessions")
@@ -128,6 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation.add_argument("--output", type=Path, help="Save JSON metrics")
     evaluation.add_argument("--allow-overlap", action="store_true",
                             help="Allow diagnostic evaluation on known sessions or legacy checkpoints")
+    evaluation.add_argument("--split", choices=["train", "validation", "test"],
+                            help="Only score sessions of this split in the splits file (e.g. test)")
+    evaluation.add_argument("--splits-file", type=Path, default=Path("data/splits.csv"))
     evaluation.set_defaults(handler=evaluate_model)
 
     image = commands.add_parser("predict", help="Predict steering for one clean screenshot")
