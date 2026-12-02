@@ -8,7 +8,7 @@ The model sees the same frames as in the Mesen recordings (colours converted the
 way Mesen does), makes one decision every 6 frames (0.1 s), and always holds
 accelerate. The race runs until 5 laps are done or the time limit is reached.
 
-Outputs, in runs/drive/ by default:
+Outputs, in runs/drive/<controller>/ by default:
     <model>.mp4            video with the decision and confidence on each frame
     <model>.summary.json   lap times, progress, time off the road, wall contacts
     <model>.decisions.csv  every decision with its confidence and game state
@@ -16,6 +16,8 @@ Outputs, in runs/drive/ by default:
 
 import argparse
 import csv
+from dataclasses import asdict
+import math
 import json
 from pathlib import Path
 import sys
@@ -26,9 +28,10 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
-import stable_retro  # noqa: E402
 
 from kart_assist.inference import SteeringPredictor  # noqa: E402
+from kart_assist.control import ControlConfig, SteeringController, action_statistics  # noqa: E402
+from kart_assist.labels import CLASS_TO_INDEX  # noqa: E402
 
 GAME = "SuperMarioKart-Snes"
 FPS = 60.0988                      # SNES NTSC frame rate
@@ -48,12 +51,15 @@ def progress(info: dict) -> int:
 
 
 def overlay(frame: np.ndarray, label: str, confidence: float, lap: int, seconds: float, off_road: bool,
-            hop: bool = False) -> np.ndarray:
+            hop: bool = False, raw_label: str | None = None) -> np.ndarray:
     image = Image.fromarray(frame).resize((512, 448), Image.Resampling.NEAREST)
     draw = ImageDraw.Draw(image)
     arrow = {"left": "<<< LEFT", "straight": "STRAIGHT", "right": "RIGHT >>>"}[label]
     draw.rectangle((0, 400, 512, 448), fill=(0, 0, 0))
-    draw.text((10, 406), f"{arrow}  {confidence:.2f}" + ("   + HOP (R)" if hop else ""), fill=(255, 255, 0))
+    text = f"{arrow}  p(exec)={confidence:.2f}"
+    text += f" raw={raw_label}" if raw_label else ""
+    text += "   + HOP (R)" if hop else ""
+    draw.text((10, 406), text, fill=(255, 255, 0))
     draw.text((10, 426), f"lap {max(lap, 0) + 1}/{LAPS}   {seconds:6.1f} s"
               + ("   OFF ROAD" if off_road else ""), fill=(255, 120, 120) if off_road else (255, 255, 255))
     return np.asarray(image)
@@ -64,11 +70,29 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--state", default="MarioCircuit_M", help="Start state of the integration")
     parser.add_argument("--max-seconds", type=float, default=240.0)
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs" / "drive")
+    parser.add_argument("--out", type=Path, help="Output directory; default runs/drive/<controller>")
     parser.add_argument("--no-video", action="store_true")
     parser.add_argument("--live", action="store_true", help="Show a game window at normal speed")
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--controller", choices=["raw", "stable"], default="raw",
+                        help="raw preserves argmax control; stable enables experimental hysteresis")
+    parser.add_argument("--enter-margin", type=float, default=0.12)
+    parser.add_argument("--exit-margin", type=float, default=0.03)
+    parser.add_argument("--reversal-margin", type=float, default=0.15)
+    parser.add_argument("--smoothing-seconds", type=float, default=0.0,
+                        help="EMA time constant, zero disables smoothing")
+    parser.add_argument("--reset-gap-seconds", type=float, default=0.5)
     args = parser.parse_args()
+    if not math.isfinite(args.max_seconds) or args.max_seconds <= 0:
+        parser.error("--max-seconds must be finite and positive")
+    try:
+        control_config = ControlConfig(args.enter_margin, args.exit_margin, args.reversal_margin,
+                                       args.smoothing_seconds, args.reset_gap_seconds)
+    except ValueError as exc:
+        parser.error(str(exc))
+    controller = SteeringController(control_config) if args.controller == "stable" else None
+    args.out = args.out or REPO_ROOT / "runs" / "drive" / args.controller
+    import stable_retro
 
     predictor = SteeringPredictor(args.checkpoint, args.device)
     env = stable_retro.make(GAME, state=args.state, render_mode="human" if args.live else None)
@@ -83,7 +107,9 @@ def main() -> None:
 
     obs, info = env.reset()
     obs, _, _, _, info = env.step(np.zeros(len(buttons), dtype=np.int8))
+    predictor.reset()
     label, confidence, hop = "straight", 1.0, False
+    raw_label = label
     action = np.zeros(len(buttons), dtype=np.int8)
     frames = 0
     lap_times = []
@@ -98,7 +124,14 @@ def main() -> None:
     while frames < max_frames:
         if frames % 6 == 0:
             prediction = predictor.predict(Image.fromarray(mesen_colours(obs)))
-            label, confidence = prediction.steering.value, prediction.confidence
+            probabilities = prediction.probabilities
+            if probabilities is None:
+                raise ValueError("Driving logs require all three prediction probabilities.")
+            raw_label = prediction.steering.value
+            executed = (controller.update(probabilities, frames / FPS) if controller is not None
+                        else prediction.steering)
+            label = executed.value
+            confidence = probabilities[CLASS_TO_INDEX[executed]]
             hop = bool(prediction.hop)   # always False for steering-only models
             action[:] = 0
             action[buttons.index("B")] = 1
@@ -106,7 +139,16 @@ def main() -> None:
                 action[buttons.index(label.upper())] = 1
             if hop:
                 action[buttons.index("R")] = 1
-            decisions.append((frames, label, confidence, hop, info["surface"], progress(info)))
+            filtered = controller.probabilities if controller is not None else probabilities
+            decisions.append({
+                "frame": frames, "time_s": frames / FPS,
+                "p_left": probabilities[0], "p_straight": probabilities[1], "p_right": probabilities[2],
+                "filtered_p_left": filtered[0], "filtered_p_straight": filtered[1],
+                "filtered_p_right": filtered[2],
+                "raw_action": raw_label, "executed_action": label, "action": label,
+                "confidence": confidence, "raw_confidence": prediction.confidence,
+                "hop": int(hop), "surface": info["surface"], "progress": progress(info),
+            })
 
         if args.live:   # keep the window at normal game speed
             time.sleep(max(0.0, started + frames / FPS - time.time()))
@@ -125,7 +167,7 @@ def main() -> None:
 
         if writer is not None and frames % 2 == 0:
             writer.append_data(overlay(mesen_colours(obs), label, confidence, lap,
-                                       frames / FPS, kind != "road", hop))
+                                       frames / FPS, kind != "road", hop, raw_label))
         if lap >= LAPS:
             break
 
@@ -137,6 +179,12 @@ def main() -> None:
     finished = len(lap_times) >= LAPS
     summary = {
         "checkpoint": str(args.checkpoint),
+        "controller": args.controller,
+        "controller_config": asdict(control_config) if controller is not None else None,
+        "max_seconds": args.max_seconds,
+        "raw_action_statistics": action_statistics([d["raw_action"] for d in decisions]),
+        "executed_action_statistics": action_statistics([d["executed_action"] for d in decisions]),
+        "controller_interventions": sum(d["raw_action"] != d["executed_action"] for d in decisions),
         "state": args.state,
         "finished": finished,
         "race_time_s": round(sum(lap_times), 2) if finished else None,
@@ -148,14 +196,17 @@ def main() -> None:
         "time_on_wall_share": round(surface_frames["wall"] / total, 3),
         "wall_contacts": wall_contacts,
         "seconds_driven": round(frames / FPS, 1),
-        "decisions": {k: sum(1 for d in decisions if d[1] == k) for k in ("left", "straight", "right")},
-        "hop_decisions": sum(1 for d in decisions if d[3]),
+        "decisions": {k: sum(1 for d in decisions if d["executed_action"] == k) for k in ("left", "straight", "right")},
+        "hop_decisions": sum(1 for d in decisions if d["hop"]),
     }
     (args.out / f"{name}.summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     with (args.out / f"{name}.decisions.csv").open("w", encoding="utf-8", newline="") as file:
-        out = csv.writer(file)
-        out.writerow(["frame", "action", "confidence", "hop", "surface", "progress"])
-        out.writerows((f, a, f"{c:.3f}", int(h), s, p) for f, a, c, h, s, p in decisions)
+        fields = ["frame", "time_s", "p_left", "p_straight", "p_right", "filtered_p_left",
+                  "filtered_p_straight", "filtered_p_right", "raw_action", "executed_action",
+                  "action", "confidence", "raw_confidence", "hop", "surface", "progress"]
+        out = csv.DictWriter(file, fieldnames=fields)
+        out.writeheader()
+        out.writerows(decisions)
 
     print(json.dumps(summary, indent=2))
     print(f"Saved to {args.out}")

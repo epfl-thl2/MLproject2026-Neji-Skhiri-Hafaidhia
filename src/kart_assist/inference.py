@@ -44,7 +44,9 @@ class SteeringPredictor:
         steering, hop = self.model.forward_all(tensor)
         probabilities = steering.softmax(dim=1).squeeze(0)
         confidence, index = probabilities.max(dim=0)
+        class_probabilities = tuple(probabilities.cpu().tolist())
         if hop is None:
-            return Prediction(CLASSES[index.item()], confidence.item())
+            return Prediction(CLASSES[index.item()], confidence.item(), probabilities=class_probabilities)
         hop_probability = torch.sigmoid(hop).item()
-        return Prediction(CLASSES[index.item()], confidence.item(), hop_probability > 0.5, hop_probability)
+        return Prediction(CLASSES[index.item()], confidence.item(), hop_probability > 0.5,
+                          hop_probability, class_probabilities)

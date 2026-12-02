@@ -397,3 +397,59 @@ Keep code in GitHub or EPFL GitLab, and keep recordings in a shared folder. Init
 Implemented and covered by automated tests: manifest loading and image auditing, session-based splitting, CNN training, checkpoint prediction, held-out evaluation, majority baseline, saved perspective calibration, cue filtering and local latency reporting.
 
 Also implemented: label shift, frame stacking, hop output, Grad-CAM explanations, the stable-retro driving test and PPO fine-tuning (`scripts/train_rl.py`). Still requires team data or hardware: frame/input alignment verification, real race collection and model training, accessibility testing with players and, optionally, iPhone transport selection and camera-domain evaluation. No real-race accuracy or successful player lap completion has been established by the synthetic tests.
+
+## Compare raw and stabilized steering
+
+The optional `SteeringController` filters the model's three steering probabilities
+before sending buttons to stable-retro. It does not detect obstacles, check whether
+straight is safe, or change the trained weights. The original argmax controller
+remains the default (`--controller raw`). Hop and accelerator behavior are unchanged.
+
+Run the same checkpoint and start state with both modes in the team's working
+stable-retro environment:
+
+```bash
+python scripts/drive_retro.py --checkpoint models/sqrt_shift0_stack2.pt --state MarioCircuit_M --controller raw
+python scripts/drive_retro.py --checkpoint models/sqrt_shift0_stack2.pt --state MarioCircuit_M --controller stable
+```
+
+Outputs are separated into `runs/drive/raw/` and `runs/drive/stable/`. Each contains
+`<model>.summary.json`, `<model>.decisions.csv`, and (unless `--no-video`) a video.
+Repeated runs in the same directory overwrite that model's outputs: use a distinct
+`--out` directory for each parameter setting or starting condition.
+
+The initial, untuned controller settings are:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--enter-margin` | 0.12 | Start a turn only when its probability exceeds straight by this amount |
+| `--exit-margin` | 0.03 | Release a turn when its advantage over straight falls to this amount or below |
+| `--reversal-margin` | 0.15 | Require the opposite turn to exceed the current turn by this amount before directly reversing; it must also pass the entry rule |
+| `--smoothing-seconds` | 0 | Optional probability EMA time constant; zero disables smoothing |
+| `--reset-gap-seconds` | 0.5 | Clear controller history after a longer gap between decisions |
+
+Hysteresis means a turn needs stronger evidence to begin than to continue.
+Smoothing adds delay, so it is off by default. For an explicit experiment:
+
+```bash
+python scripts/drive_retro.py --checkpoint models/sqrt_shift0_stack2.pt --controller stable --smoothing-seconds 0.1 --out runs/drive/stable_smooth_01
+```
+
+Decision CSVs include raw `p_left`, `p_straight`, `p_right`, filtered probabilities,
+`raw_action`, `executed_action`, simulated `time_s`, hop, surface and progress.
+The legacy `action` column means executed action. `confidence` is the model's
+original probability for the executed action, which can differ from the raw
+winner's `raw_confidence`; it is not a probability that the action is safe. Video
+labels display the executed action, `p(exec)`, and raw action.
+
+Summaries record the controller settings, intervention count, raw/executed action
+changes and direct left-to-right or right-to-left reversals. Reversals separated
+by straight are not counted as direct reversals. Raw predictions logged during a
+stable run are predictions on that run's visited states, not a reconstruction of
+what a separate raw-controller race would have done.
+
+Compare completion, progress, race time, off-road/wall time, wall contacts and
+reversals together. Fewer reversals do not establish better driving. Wall contacts
+are not a validated pipe-collision counter. Evaluate several starting situations
+and tune on development runs, not the held-out final test. No gameplay improvement
+is claimed by the synthetic controller tests.

@@ -29,3 +29,4 @@ class Prediction:
     confidence: float
     hop: bool | None = None               # hop models only: hold R?
     hop_probability: float | None = None
+    probabilities: tuple[float, float, float] | None = None  # CLASSES order; legacy constructors supported
