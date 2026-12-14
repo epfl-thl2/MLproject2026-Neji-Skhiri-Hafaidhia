@@ -9,6 +9,13 @@ the result is a normal checkpoint: drive_retro.py, explain.py and evaluate work
 on it unchanged. Every --eval-every updates, the current policy drives a full
 race greedily; the best race so far is saved.
 
+With --cues, the policy does not steer: it speaks audio cues (none, slight / normal /
+hard left or right) to a simulated player who reacts after --delay seconds and holds
+the direction for --hold-slight / --hold-normal / --hold-hard seconds. Each cue costs
+--cue-cost, so the policy learns few, early cues (see src/kart_assist/cues.py). It
+starts from an imitation or RL checkpoint (cueing what that model would do), or
+continues a --cues checkpoint. Use scripts/drive_cues.py to test and hear the result.
+
 Outputs, in runs/rl/<name>/:
     best.pt / last.pt      checkpoints (best = most progress, then fastest race)
     log.csv                one line per update: rewards, progress, losses
@@ -29,32 +36,46 @@ import gymnasium as gym  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
+from kart_assist.cues import CueActorCritic, CueConfig, CueEnv  # noqa: E402
 from kart_assist.rl import ActorCritic, KartEnv, RewardConfig  # noqa: E402
 
 
-def make_env(state, frames, hop, width, height):
-    return lambda: KartEnv(state=state, frames=frames, hop=hop, width=width, height=height)
+def make_env(state, frames, hop, width, height, delay=0.0, cue=None, reward=None):
+    if cue is not None:
+        return lambda: CueEnv(state=state, frames=frames, width=width, height=height, cue=cue,
+                              reward=reward)
+    return lambda: KartEnv(state=state, frames=frames, hop=hop, width=width, height=height,
+                           delay=delay, reward=reward)
 
 
-def greedy_race(policy, state, frames, hop, width, height) -> dict:
+def greedy_race(policy, state, frames, hop, width, height, device="cpu", delay=0.0, cue=None,
+                reward=None) -> dict:
     """Drive one full race with the most likely action (no exploration)."""
-    env = KartEnv(state=state, frames=frames, hop=hop, width=width, height=height,
-                  reward=RewardConfig(stuck_seconds=10.0, max_seconds=240.0))
+    test = copy.copy(reward or RewardConfig())
+    test.stuck_seconds, test.max_seconds = 10.0, 240.0
+    if cue is not None:   # test races use the average player (no variability), so they compare
+        steady = CueConfig(**{**vars(cue), "delay_jitter": 0.0, "hold_jitter": 0.0})
+        env = CueEnv(state=state, frames=frames, width=width, height=height, reward=test, cue=steady)
+    else:
+        env = KartEnv(state=state, frames=frames, hop=hop, width=width, height=height,
+                      reward=test, delay=delay)
     obs, _ = env.reset()
     total = 0.0
     while True:
         with torch.no_grad():
-            action, _, _ = policy.act(torch.as_tensor(obs).unsqueeze(0), greedy=True)
-        obs, reward, terminated, truncated, info = env.step(int(action))
+            action, _, _ = policy.act(torch.as_tensor(obs).unsqueeze(0).to(device), greedy=True)
+        obs, reward, terminated, truncated, info = env.step(int(action.item()))
         total += reward
         if terminated or truncated:
             env.close()
             return {**info, "return": total}
 
 
-def save(policy, source: dict, path: Path, stats: dict) -> None:
+def save(policy, source: dict, path: Path, stats: dict, cue=None) -> None:
     checkpoint = copy.copy(source)
-    checkpoint["model_state_dict"] = policy.actor.state_dict()
+    checkpoint["model_state_dict"] = {k: v.cpu() for k, v in policy.actor.state_dict().items()}
+    if cue is not None:
+        checkpoint.update(policy.checkpoint_entries(cue))
     checkpoint["rl"] = stats
     torch.save(checkpoint, path.with_suffix(".tmp"))
     path.with_suffix(".tmp").replace(path)
@@ -63,7 +84,13 @@ def save(policy, source: dict, path: Path, stats: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="PPO fine-tuning from an imitation model")
     parser.add_argument("--init", type=Path, required=True, help="Imitation checkpoint to start from")
-    parser.add_argument("--state", default="MarioCircuit_M")
+    parser.add_argument("--state", default="MarioCircuit_M",
+                        help="Start state, or several separated by commas: the games are shared "
+                             "between them (e.g. MarioCircuit_M,MarioCircuit_M_50cc = Time Trial + Grand Prix)")
+    parser.add_argument("--eval-states", help="States for the test races (default: the --state list); "
+                        "best.pt is chosen on all of them together")
+    parser.add_argument("--turn-penalty", type=float, default=0.0,
+                        help="Reward cost per 0.1 s spent facing the wrong way (e.g. 0.05)")
     parser.add_argument("--name", help="Run name (default: rl_<init name>)")
     parser.add_argument("--minutes", type=float, default=60.0, help="Training time budget")
     parser.add_argument("--envs", type=int, default=2, help="Parallel games (about one per CPU core)")
@@ -80,7 +107,28 @@ def main() -> None:
     parser.add_argument("--critic-warmup", type=int, default=10,
                         help="Updates that train only the value head at the start")
     parser.add_argument("--eval-every", type=int, default=10)
+    parser.add_argument("--delay", type=float, default=0.0,
+                        help="Seconds between choosing an action and its effect on the kart "
+                             "(train for a player's reaction time). Test races use the same delay.")
+    parser.add_argument("--cues", action="store_true",
+                        help="Learn audio cues for a simulated player instead of steering")
+    parser.add_argument("--cue-cost", type=float, default=0.02, help="--cues: reward cost per cue")
+    parser.add_argument("--cue-gap", type=float, default=0.0,
+                        help="--cues: minimum seconds between heard cues (0.5 -> at most 120 per minute)")
+    parser.add_argument("--delay-jitter", type=float, default=0.0,
+                        help="--cues: human variability, each reaction is --delay +- up to this (s)")
+    parser.add_argument("--hold-jitter", type=float, default=0.0,
+                        help="--cues: each hold lasts its time x (1 +- up to this), e.g. 0.3")
+    parser.add_argument("--hold-slight", type=float, default=0.2, help="--cues: seconds held per cue")
+    parser.add_argument("--hold-normal", type=float, default=0.4)
+    parser.add_argument("--hold-hard", type=float, default=0.8)
+    parser.add_argument("--device", default="auto",
+                        help="Where the network runs: auto (GPU if available), cuda or cpu. "
+                             "The games always run on CPU cores.")
     args = parser.parse_args()
+    states = [s.strip() for s in args.state.split(",") if s.strip()]
+    eval_states = [s.strip() for s in (args.eval_states or args.state).split(",") if s.strip()]
+    reward_config = RewardConfig(turned_around=-abs(args.turn_penalty))
 
     source = torch.load(args.init, map_location="cpu", weights_only=True)
     config = source.get("config", {})
@@ -88,8 +136,31 @@ def main() -> None:
     width, height = source["image_width"], source["image_height"]
     torch.manual_seed(config.get("seed", 42))
 
-    policy = ActorCritic(frames, hop)
-    policy.actor.load_state_dict(source["model_state_dict"])
+    device = torch.device(args.device if args.device != "auto" else
+                          ("cuda" if torch.cuda.is_available() else "cpu"))
+    print(f"network on {device}, {args.envs} games on CPU, reaction delay {args.delay:g} s"
+          + (f", cues (cost {args.cue_cost:g}, gap {args.cue_gap:g} s"
+             + (f", player variability +-{args.delay_jitter:g} s / +-{args.hold_jitter:.0%}"
+                if args.delay_jitter or args.hold_jitter else "") + ")" if args.cues else ""))
+    cue = None
+    if args.cues:
+        if hop:
+            raise SystemExit("--cues needs a steering-only checkpoint (no hop output)")
+        cue = CueConfig(delay=args.delay, hold_slight=args.hold_slight, hold_normal=args.hold_normal,
+                        hold_hard=args.hold_hard, cost=args.cue_cost, gap=args.cue_gap,
+                        delay_jitter=args.delay_jitter, hold_jitter=args.hold_jitter)
+        policy = CueActorCritic(frames, width, height)
+        policy.actor.load_state_dict(source["model_state_dict"])
+        if "cue_policy" in source:   # continue a cue model (e.g. with a longer delay)
+            policy.load_state_dict(source["cue_policy"])
+        else:                        # start as "cue what this driving model would do"
+            policy.init_from_steering()
+    else:
+        if "cue_policy" in source:
+            raise SystemExit("This is a --cues checkpoint: add --cues to continue it")
+        policy = ActorCritic(frames, hop)
+        policy.actor.load_state_dict(source["model_state_dict"])
+    policy.to(device)
     reference = copy.deepcopy(policy).eval()
     policy.eval()   # dropout off for the whole RL run          # frozen imitation policy for the KL pull
     for parameter in reference.parameters():
@@ -101,10 +172,16 @@ def main() -> None:
     out = REPO_ROOT / "runs" / "rl" / name
     out.mkdir(parents=True, exist_ok=True)
     source = {**source, "initialized_from": str(args.init),
-              "rl_state": args.state, "rl_reward": vars(RewardConfig())}
+              "rl_state": args.state, "rl_reward": vars(reward_config), "rl_delay": args.delay}
+    if not args.cues:   # a steering run from a cue checkpoint would otherwise keep stale cue weights
+        for key in ("cue_policy", "cue_config", "cues"):
+            source.pop(key, None)
 
-    envs = gym.vector.AsyncVectorEnv([make_env(args.state, frames, hop, width, height)
-                                      for _ in range(args.envs)],
+    print("games per state: " + ", ".join(f"{s} {sum(1 for i in range(args.envs) if states[i % len(states)] == s)}"
+                                          for s in states))
+    envs = gym.vector.AsyncVectorEnv([make_env(states[i % len(states)], frames, hop, width, height,
+                                               args.delay, cue, reward_config)
+                                      for i in range(args.envs)],
                                      autoreset_mode=gym.vector.AutoresetMode.SAME_STEP,
                                      context="spawn")   # fresh workers: forking after PyTorch started can hang
     obs, _ = envs.reset(seed=0)
@@ -121,20 +198,29 @@ def main() -> None:
     evals = (out / "evaluations.csv").open("w", newline="")
     eval_writer = csv.writer(evals)
     eval_writer.writerow(["update", "minutes", "progress", "finished", "race_seconds",
-                          "off_road_share", "wall_hits", "return"])
+                          "off_road_share", "wall_hits", "return", "cues", "state"])
 
     def evaluate_and_save(update, minutes, best):
-        result = greedy_race(policy, args.state, frames, hop, width, height)
-        eval_writer.writerow([update, f"{minutes:.1f}", result["progress"], result["finished"],
-                              f"{result['seconds']:.1f}", f"{result['off_road_share']:.3f}",
-                              result["wall_hits"], f"{result['return']:.1f}"])
+        results = []
+        for state in eval_states:
+            result = greedy_race(policy, state, frames, hop, width, height, device, args.delay, cue,
+                                 reward_config)
+            results.append(result)
+            eval_writer.writerow([update, f"{minutes:.1f}", result["progress"], result["finished"],
+                                  f"{result['seconds']:.1f}", f"{result['off_road_share']:.3f}",
+                                  result["wall_hits"], f"{result['return']:.1f}", result.get("cues", ""), state])
+            print(f"  greedy race{' (' + state + ')' if len(eval_states) > 1 else ''}: "
+                  f"progress {result['progress']}/150, finished={result['finished']}, "
+                  f"{result['seconds']:.1f} s, off road {result['off_road_share']:.0%}, "
+                  f"wall hits {result['wall_hits']}"
+                  + (f", {result['cues']} cues ({result['cues_per_minute']:.0f}/min)" if "cues" in result else ""))
         evals.flush()
-        score = (result["progress"], result["finished"], -result["seconds"])
-        print(f"  greedy race: progress {result['progress']}/150, finished={result['finished']}, "
-              f"{result['seconds']:.1f} s, off road {result['off_road_share']:.0%}, "
-              f"wall hits {result['wall_hits']}")
+        # Over all test states: most races finished, then most progress, then least total time.
+        score = (sum(r["finished"] for r in results), sum(r["progress"] for r in results),
+                 -sum(r["seconds"] for r in results))
         if best is None or score > best:
-            save(policy, source, out / "best.pt", {"update": update, **result})
+            summary = {"update": update, "states": eval_states, "results": results}
+            save(policy, source, out / "best.pt", summary, cue)
             return score
         return best
 
@@ -144,9 +230,10 @@ def main() -> None:
     finished_episodes = []
     while time.time() - started < args.minutes * 60:
         update += 1
+        play_started = time.time()
         for step in range(args.steps):
             with torch.no_grad():
-                action, log_prob, value = policy.act(obs)
+                action, log_prob, value = (t.cpu() for t in policy.act(obs.to(device)))
             next_obs, reward, terminated, truncated, info = envs.step(action.numpy())
             buffers["obs"][step], buffers["actions"][step] = obs, action
             buffers["log_probs"][step], buffers["values"][step] = log_prob, value
@@ -158,7 +245,7 @@ def main() -> None:
                 if final is not None:
                     for i in np.flatnonzero(truncated):
                         with torch.no_grad():
-                            _, _, tail = policy(torch.as_tensor(final[i]).unsqueeze(0))
+                            _, _, tail = policy(torch.as_tensor(final[i]).unsqueeze(0).to(device))
                         buffers["rewards"][step, i] += args.gamma * tail.item()
             for i in np.flatnonzero(terminated | truncated):
                 done_info = info.get("final_info", info)
@@ -167,8 +254,11 @@ def main() -> None:
                     finished_episodes.append((float(progress), bool(done_info["finished"][i])))
             obs = torch.as_tensor(next_obs)
 
+        play_seconds = time.time() - play_started
+        learn_started = time.time()
         with torch.no_grad():
-            _, _, next_value = policy(obs)
+            _, _, next_value = policy(obs.to(device))
+        next_value = next_value.cpu()
         advantages = torch.zeros(shape)
         last = torch.zeros(args.envs)
         for step in reversed(range(args.steps)):
@@ -187,21 +277,22 @@ def main() -> None:
         stats = []
         for _ in range(args.epochs):
             for batch in torch.randperm(len(flat_adv)).split(args.minibatch):
+                batch_obs = flat["obs"][batch].to(device, non_blocking=True)
                 log_prob, entropy, value, steering, hop_logit = policy.evaluate_actions(
-                    flat["obs"][batch], flat["actions"][batch])
-                value_loss = 0.5 * (flat_ret[batch] - value).pow(2).mean()
+                    batch_obs, flat["actions"][batch].to(device))
+                value_loss = 0.5 * (flat_ret[batch].to(device) - value).pow(2).mean()
                 if warmup:   # value head only: protects the imitation policy from a random critic
                     critic_optimizer.zero_grad()
                     value_loss.backward()
                     critic_optimizer.step()
                     stats.append((0.0, value_loss.item(), 0.0, entropy.mean().item()))
                     continue
-                adv = flat_adv[batch]
+                adv = flat_adv[batch].to(device)
                 adv = (adv - adv.mean()) / (adv.std() + 1e-8)
-                ratio = (log_prob - flat["log_probs"][batch]).exp()
+                ratio = (log_prob - flat["log_probs"][batch].to(device)).exp()
                 policy_loss = -torch.min(ratio * adv, ratio.clamp(1 - args.clip, 1 + args.clip) * adv).mean()
                 with torch.no_grad():
-                    ref_steering, ref_hop, _ = reference(flat["obs"][batch])
+                    ref_steering, ref_hop, _ = reference(batch_obs)
                 kl = torch.distributions.kl_divergence(
                     torch.distributions.Categorical(logits=ref_steering),
                     torch.distributions.Categorical(logits=steering)).mean()
@@ -216,6 +307,7 @@ def main() -> None:
                 optimizer.step()
                 stats.append((policy_loss.item(), value_loss.item(), kl.item(), entropy.mean().item()))
 
+        learn_seconds = time.time() - learn_started
         minutes = (time.time() - started) / 60
         recent = finished_episodes[-20:]
         mean = np.mean(stats, axis=0)
@@ -224,15 +316,16 @@ def main() -> None:
                              sum(f for _, f in recent), f"{buffers['rewards'].sum(0).mean():.2f}",
                              *(f"{v:.4f}" for v in mean)])
         log.flush()
-        print(f"update {update} ({minutes:.1f} min{', critic warm-up' if warmup else ''}): "
+        timing = f"play {play_seconds:.0f} s, learn {learn_seconds:.0f} s"
+        print(f"update {update} ({minutes:.1f} min, {timing}{', critic warm-up' if warmup else ''}): "
               f"episodes {len(finished_episodes)}, recent progress "
               f"{np.mean([p for p, _ in recent]):.1f}" if recent else
-              f"update {update} ({minutes:.1f} min{', critic warm-up' if warmup else ''})")
+              f"update {update} ({minutes:.1f} min, {timing}{', critic warm-up' if warmup else ''})")
         if update % args.eval_every == 0:
             best = evaluate_and_save(update, minutes, best)
 
     best = evaluate_and_save(update, (time.time() - started) / 60, best)
-    save(policy, source, out / "last.pt", {"update": update})
+    save(policy, source, out / "last.pt", {"update": update}, cue)
     envs.close()
     log.close()
     evals.close()

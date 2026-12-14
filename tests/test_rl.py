@@ -58,6 +58,17 @@ class EnvironmentTests(unittest.TestCase):
         self.assertGreater(info["progress"], 0)
         self.assertFalse(terminated)
 
+    def test_delay_postpones_actions(self):
+        from kart_assist.rl import KartEnv
+        for delay, left_pressed_now in ((0.0, 1), (0.3, 0)):
+            env = KartEnv(frames=2, delay=delay)
+            env.reset()
+            env.step(0)   # left
+            left = env.buttons.index("LEFT")
+            self.assertEqual(env.applied[left], left_pressed_now)   # with delay: still straight
+            self.assertEqual(env.applied[env.buttons.index("B")], 1)   # accelerate held throughout
+            env.close()
+
 
 if __name__ == "__main__":
     unittest.main()

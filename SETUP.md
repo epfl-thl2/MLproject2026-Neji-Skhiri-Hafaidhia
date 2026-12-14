@@ -398,6 +398,42 @@ Implemented and covered by automated tests: manifest loading and image auditing,
 
 Also implemented: label shift, frame stacking, hop output, Grad-CAM explanations, the stable-retro driving test and PPO fine-tuning (`scripts/train_rl.py`). Still requires team data or hardware: frame/input alignment verification, real race collection and model training, accessibility testing with players and, optionally, iPhone transport selection and camera-domain evaluation. No real-race accuracy or successful player lap completion has been established by the synthetic tests.
 
+## Driving with a reaction delay
+
+Advice only helps if it still works when the player reacts late. `--delay D` makes each decision reach the kart D seconds after it is made (the kart keeps doing the previous action meanwhile):
+
+```bash
+for d in 0.2 0.3 0.5 1.0; do python scripts/drive_retro.py --checkpoint models/stack2_all.pt --delay $d --no-video; done
+python scripts/compare_drives.py
+```
+
+Results go to `runs/drive/raw_delay<D>s/`, and the summary records `delay_seconds`. In the video, the bottom line shows the decision made now and, after `applied:`, the one acting on the kart. Compare models trained with `label_shift` 0 to 3 at the same delays to see which training anticipates best.
+
+## Learning the cues (RL with a simulated player)
+
+`train_rl.py --cues` trains the advice itself. Every 0.1 s the model chooses a cue: nothing, slight / normal / hard left or right. A simulated player hears it, reacts after `--delay` seconds, holds the direction (`--hold-slight` 0.2 s, `--hold-normal` 0.4 s, `--hold-hard` 0.8 s) and goes back to straight; accelerate is always held. The reward is the usual progress reward minus `--cue-cost` per cue, so the model learns few cues, given early enough for the player's reaction time (code: `src/kart_assist/cues.py`).
+
+The model reuses the driving model's image network, plus a small input saying what was already said and what the player is doing. It starts by cueing what that driving model would do ("slight left" when it would steer left), then RL changes the cues. Train in steps of delay, each continuing the previous cue model:
+
+```bash
+python scripts/train_rl.py --init runs/rl/delay02_v1/best.pt --cues --delay 0.3 --name cues03_v1   --minutes 45 --envs 16 --steps 256 --critic-warmup 5 --eval-every 10 --bc-weight 0.1 --lr 3e-5
+python scripts/train_rl.py --init runs/rl/cues03_v1/best.pt --cues --delay 0.5 --name cues05_v1 ...
+```
+
+Test races print the number of cues per minute next to the race time. To watch and hear a cue model (video with the model's own cues as speech or tones; the simulated player drives):
+
+```bash
+python scripts/drive_cues.py --checkpoint runs/rl/cues05_v1/best.pt --speech
+```
+
+## Playing with the cues (human tests)
+
+`scripts/play_human.py` lets a person play while a cue model talks: the screen shown, blind with cues, or blind without cues. Every attempt is measured and saved in `runs/human/`. The full instructions for teammates on macOS (install, game files, voices, the three conditions, sending results) are in [PLAYTEST.md](PLAYTEST.md). The cue models to test are in `models/`: `cues075_long.pt` (player reacting in about 0.75 s) and `cues05_gap08_gp.pt` (0.5 s).
+
+On Windows with WSL, sound from WSL arrives late. Play it from Windows instead: run `py -3.13 scripts\cue_speaker_windows.py` in PowerShell and add `--windows-audio` to `play_human.py`.
+
+Voices: `scripts/make_cue_voices.py` builds a voice pack (`--engine chatterbox --pack f1` for the race-engineer voice, with a separate emotion level per line), used with `--audio-dir`. Without a pack, cues use espeak-ng.
+
 ## Compare raw and stabilized steering
 
 The optional `SteeringController` filters the model's three steering probabilities

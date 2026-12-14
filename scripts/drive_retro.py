@@ -8,13 +8,17 @@ The model sees the same frames as in the Mesen recordings (colours converted the
 way Mesen does), makes one decision every 6 frames (0.1 s), and always holds
 accelerate. The race runs until 5 laps are done or the time limit is reached.
 
-Outputs, in runs/drive/<controller>/ by default:
+With --delay D, each decision reaches the kart D seconds after it is made, as for a
+player who hears the advice and reacts (0.3 s is a quick reaction).
+
+Outputs, in runs/drive/<controller>/ (or <controller>_delay<D>s/) by default:
     <model>.mp4            video with the decision and confidence on each frame
     <model>.summary.json   lap times, progress, time off the road, wall contacts
     <model>.decisions.csv  every decision with its confidence and game state
 """
 
 import argparse
+from collections import deque
 import csv
 from dataclasses import asdict
 import math
@@ -51,7 +55,7 @@ def progress(info: dict) -> int:
 
 
 def overlay(frame: np.ndarray, label: str, confidence: float, lap: int, seconds: float, off_road: bool,
-            hop: bool = False, raw_label: str | None = None) -> np.ndarray:
+            hop: bool = False, raw_label: str | None = None, applied: str | None = None) -> np.ndarray:
     image = Image.fromarray(frame).resize((512, 448), Image.Resampling.NEAREST)
     draw = ImageDraw.Draw(image)
     arrow = {"left": "<<< LEFT", "straight": "STRAIGHT", "right": "RIGHT >>>"}[label]
@@ -59,6 +63,7 @@ def overlay(frame: np.ndarray, label: str, confidence: float, lap: int, seconds:
     text = f"{arrow}  p(exec)={confidence:.2f}"
     text += f" raw={raw_label}" if raw_label else ""
     text += "   + HOP (R)" if hop else ""
+    text += f"   applied: {applied}" if applied else ""
     draw.text((10, 406), text, fill=(255, 255, 0))
     draw.text((10, 426), f"lap {max(lap, 0) + 1}/{LAPS}   {seconds:6.1f} s"
               + ("   OFF ROAD" if off_road else ""), fill=(255, 120, 120) if off_road else (255, 255, 255))
@@ -74,6 +79,9 @@ def main() -> None:
     parser.add_argument("--no-video", action="store_true")
     parser.add_argument("--live", action="store_true", help="Show a game window at normal speed")
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--delay", type=float, default=0.0,
+                        help="Seconds between a decision and its effect on the kart (simulated "
+                             "reaction time of a player following the advice); default 0")
     parser.add_argument("--controller", choices=["raw", "stable"], default="raw",
                         help="raw preserves argmax control; stable enables experimental hysteresis")
     parser.add_argument("--enter-margin", type=float, default=0.12)
@@ -85,13 +93,17 @@ def main() -> None:
     args = parser.parse_args()
     if not math.isfinite(args.max_seconds) or args.max_seconds <= 0:
         parser.error("--max-seconds must be finite and positive")
+    if not math.isfinite(args.delay) or not 0 <= args.delay <= 5:
+        parser.error("--delay must be between 0 and 5 seconds")
     try:
         control_config = ControlConfig(args.enter_margin, args.exit_margin, args.reversal_margin,
                                        args.smoothing_seconds, args.reset_gap_seconds)
     except ValueError as exc:
         parser.error(str(exc))
     controller = SteeringController(control_config) if args.controller == "stable" else None
-    args.out = args.out or REPO_ROOT / "runs" / "drive" / args.controller
+    folder = args.controller + (f"_delay{args.delay:g}s" if args.delay > 0 else "")
+    args.out = args.out or REPO_ROOT / "runs" / "drive" / folder
+    delay_frames = round(args.delay * FPS)
     import stable_retro
 
     predictor = SteeringPredictor(args.checkpoint, args.device)
@@ -111,6 +123,12 @@ def main() -> None:
     label, confidence, hop = "straight", 1.0, False
     raw_label = label
     action = np.zeros(len(buttons), dtype=np.int8)
+    # Decisions reach the kart delay_frames later. Until the first one arrives,
+    # the kart just accelerates straight ahead.
+    applied = np.zeros(len(buttons), dtype=np.int8)
+    applied[buttons.index("B")] = 1
+    applied_label = "straight"
+    pending = deque()
     frames = 0
     lap_times = []
     surface_frames = {"road": 0, "off_road": 0, "wall": 0}
@@ -139,6 +157,7 @@ def main() -> None:
                 action[buttons.index(label.upper())] = 1
             if hop:
                 action[buttons.index("R")] = 1
+            pending.append((frames + delay_frames, action.copy(), label))
             filtered = controller.probabilities if controller is not None else probabilities
             decisions.append({
                 "frame": frames, "time_s": frames / FPS,
@@ -150,9 +169,12 @@ def main() -> None:
                 "hop": int(hop), "surface": info["surface"], "progress": progress(info),
             })
 
+        while pending and pending[0][0] <= frames:   # decisions whose delay has passed
+            _, applied, applied_label = pending.popleft()
+
         if args.live:   # keep the window at normal game speed
             time.sleep(max(0.0, started + frames / FPS - time.time()))
-        obs, _, _, _, info = env.step(action)   # the integration's own "done" is ignored
+        obs, _, _, _, info = env.step(applied)   # the integration's own "done" is ignored
         frames += 1
 
         lap = info["lap"] - 128
@@ -167,7 +189,8 @@ def main() -> None:
 
         if writer is not None and frames % 2 == 0:
             writer.append_data(overlay(mesen_colours(obs), label, confidence, lap,
-                                       frames / FPS, kind != "road", hop, raw_label))
+                                       frames / FPS, kind != "road", hop, raw_label,
+                                       applied_label if delay_frames else None))
         if lap >= LAPS:
             break
 
@@ -182,6 +205,7 @@ def main() -> None:
         "controller": args.controller,
         "controller_config": asdict(control_config) if controller is not None else None,
         "max_seconds": args.max_seconds,
+        "delay_seconds": args.delay,
         "raw_action_statistics": action_statistics([d["raw_action"] for d in decisions]),
         "executed_action_statistics": action_statistics([d["executed_action"] for d in decisions]),
         "controller_interventions": sum(d["raw_action"] != d["executed_action"] for d in decisions),
