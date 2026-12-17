@@ -60,6 +60,16 @@ pip install -e ".[rl,play,voices]"
 
 PyTorch uses the Apple GPU (MPS) when available; everything also runs on CPU.
 
+### Exact tested versions
+
+`requirements.txt` pins the versions we used (Python 3.12). To install exactly those instead of the latest compatible ones, replace the `pip install -e ...` line above with:
+
+```bash
+pip install -r requirements.txt
+```
+
+On Linux this installs the default PyTorch build; for a CPU-only or specific CUDA build, install PyTorch first from [pytorch.org](https://pytorch.org/get-started/locally/).
+
 ### Optional extras
 
 | Extra | Installs | Needed for |

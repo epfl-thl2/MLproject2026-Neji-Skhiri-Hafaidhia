@@ -1,0 +1,11 @@
+# Exact versions we tested with (Python 3.12, Ubuntu under WSL 2).
+# Install from the repository root:  pip install -r requirements.txt
+# Same packages, with version ranges instead of exact versions: pip install -e ".[rl,play,voices]"
+torch==2.15.0
+numpy==2.5.5
+pillow==12.3.0
+gymnasium==1.4.0
+stable-retro==1.0.2
+pygame==2.6.1
+edge-tts==7.4.2
+-e .
