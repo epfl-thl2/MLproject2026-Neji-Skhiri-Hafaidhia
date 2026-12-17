@@ -7,6 +7,7 @@ the sound at once through Windows (winsound, part of Python; nothing to install)
 Usage, in PowerShell from the repository folder, BEFORE starting the game in WSL:
     py -3.13 scripts\\cue_speaker_windows.py
 Leave it running; Ctrl+C stops it. A new cue interrupts the previous one.
+Tone models: "tone left" / "tone right" loop until "silence".
 """
 
 from pathlib import Path
@@ -21,6 +22,21 @@ except ImportError:   # not Windows: only print (used for testing)
 FOLDER = Path(__file__).resolve().parent.parent / "runs" / "human"
 BUS = FOLDER / "cue_bus.txt"
 SOUNDS = FOLDER / "cue_sounds"
+
+
+def play(text: str) -> None:
+    if winsound is None:
+        return
+    if text == "silence":
+        winsound.PlaySound(None, 0)   # stops the looping tone
+        return
+    sound = SOUNDS / f"{text.replace(' ', '_')}.wav"
+    if not sound.exists():
+        return
+    flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+    if text.startswith("tone "):
+        flags |= winsound.SND_LOOP
+    winsound.PlaySound(str(sound), flags)
 
 
 def main() -> None:
@@ -43,10 +59,7 @@ def main() -> None:
                 continue   # being replaced right now: read it on the next pass
             if seq and seq != last_seq:
                 if last_seq is not None and text != "ready":
-                    sound = SOUNDS / f"{text.replace(' ', '_')}.wav"
-                    if winsound is not None and sound.exists():
-                        winsound.PlaySound(str(sound), winsound.SND_FILENAME | winsound.SND_ASYNC
-                                           | winsound.SND_NODEFAULT)
+                    play(text)
                     print(f"{time.strftime('%H:%M:%S')}  {text}", flush=True)
                 elif text == "ready":
                     print("Game connected.", flush=True)
@@ -58,4 +71,6 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
+        if winsound is not None:
+            winsound.PlaySound(None, 0)
         sys.exit(0)

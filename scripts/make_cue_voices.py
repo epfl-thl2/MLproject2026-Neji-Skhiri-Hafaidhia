@@ -50,7 +50,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Same names as kart_assist.cues.CUES; repeated here so this script runs in a separate
 # voices venv without the game and training packages.
-CUES = ("none", "slight left", "left", "hard left", "slight right", "right", "hard right")
+CUES = ("none", "slight left", "left", "hard left", "slight right", "right", "hard right", "straight")
 
 RATE = 44100
 TEXTS = list(CUES[1:]) + ["turn around"]
@@ -61,11 +61,12 @@ F1_CUES = {
     "slight left": "Slight left.", "left": "Left.", "hard left": "Hard left!",
     "slight right": "Slight right.", "right": "Right.", "hard right": "Hard right!",
     "turn around": "Wrong way! Turn around.",
+    "straight": "Straight.",
 }
 # Emotion per line (0 = flat .. 1 = dramatic): what the line means, not one level for all.
 EMOTION = {
     "slight left": 0.25, "slight right": 0.25, "left": 0.4, "right": 0.4,
-    "hard left": 0.75, "hard right": 0.75, "turn around": 0.85,
+    "hard left": 0.75, "hard right": 0.75, "turn around": 0.85, "straight": 0.35,
     "event_start": 0.8, "event_final": 0.7, "event_finish": 0.5,
     "event_finish_p1": 0.95, "event_finish_p2": 0.8, "event_finish_p3": 0.75,
 }

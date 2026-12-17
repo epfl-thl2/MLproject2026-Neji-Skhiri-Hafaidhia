@@ -13,15 +13,16 @@ no ready-made package and must be compiled. Tell Neji before you try that.
 You need [Homebrew](https://brew.sh). In Terminal:
 
 ```bash
-brew install python@3.12 espeak-ng
+brew install python@3.12 espeak-ng ffmpeg
 git clone git@github.com:epfl-thl2/MLproject2026-Neji-Skhiri-Hafaidhia.git
 cd MLproject2026-Neji-Skhiri-Hafaidhia
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -e . gymnasium stable-retro pygame
+pip install -e . gymnasium stable-retro pygame edge-tts
 ```
 
-`espeak-ng` is the simple robot voice used when no voice pack is given (step 3).
+`espeak-ng` is the simple robot voice used when no voice pack is given. `edge-tts` and `ffmpeg`
+make the natural race-engineer voice (step 3).
 
 ## 2. Game files (once)
 
@@ -59,9 +60,20 @@ side is ready.
 ## 3. Voices (optional)
 
 Without a voice pack, cues are spoken by espeak-ng ("left", "hard right"...). For the
-F1 race-engineer voice (with "Lights out. Go!", lap and position updates, and the finish), either
-ask Neji for his `audio_cues/f1_chatter` folder and put it in `audio_cues/`, or generate it
-yourself with Chatterbox (about 2 GB to download, 10 to 20 minutes on a Mac).
+F1 race-engineer voice (with "Lights out. Go!", lap and position updates, and the finish), the
+repository includes a ready-made pack, `audio_cues/f1_basic` (a synthetic radio voice). For a
+more natural voice, generate one with Microsoft's neural voices (installed in step 1; needs
+internet, under a minute):
+
+```bash
+python scripts/make_cue_voices.py --engine edge --pack f1 --out audio_cues/f1_edge
+```
+
+Listen to `audio_cues/f1_edge/_demo_all.wav`, then use `--audio-dir audio_cues/f1_edge` instead of
+`audio_cues/f1_basic` in the commands below.
+
+Another option is Chatterbox, an open model with more expressive voices (about 2 GB to download,
+10 to 20 minutes on a Mac):
 
 Use a **separate** environment, because Chatterbox pins its own versions of torch and numpy:
 
@@ -80,12 +92,15 @@ the whole pack. To change a line's words or emotion, see the top of `scripts/mak
 
 ## 4. What the cues mean
 
-Two cue models are in `models/`:
+Cue models in `models/`:
 
-| Model | Trained for a player who reacts in | Use |
-|---|---|---|
-| `cues075_long.pt` | 0.75 s (measured on a blind player) | **default** |
-| `cues05_gap08_gp.pt` | 0.5 s | if you react fast |
+| Model | Kind | Trained for a player who reacts in | Use |
+|---|---|---|---|
+| `cues075_gp.pt` | word cues | 0.75 s (measured on a blind player) | **default**: finished 20/20 test races |
+| `cues03_gap05.pt` | word cues | 0.3 s | mixes "slight" and normal cues; best with `--tones` (beeps) |
+| `cues05_gap08_gp.pt` | word cues | 0.5 s | if you react fast |
+| `cues075_long.pt` | word cues | 0.75 s | previous version (17/20) |
+| `tone04.pt`, `tone05.pt` | continuous tones | 0.4 s / 0.5 s | see "Continuous tones" below |
 
 Each cue is a **short steer, not "keep turning"**:
 
@@ -96,6 +111,18 @@ Each cue is a **short steer, not "keep turning"**:
 Then go back to straight and wait for the next cue. In a long curve you hear "left" several
 times in a row (about one per second). That's normal: each one asks for another short steer.
 The model mostly says "left" and "right". Mario Circuit 1 is mostly left curves.
+
+**Beeps instead of words** (`--tones`): the same word models, but each cue is one beep that
+lasts as long as you should steer (slight 0.2 s, normal 0.4 s, hard 0.8 s). Low beep on the
+left = steer left, high beep on the right = steer right. Steer while you hear it.
+
+**Continuous tones** (`tone04.pt`, `tone05.pt`): no words at all. A low tone plays in the
+left ear for as long as you should steer left, a high tone in the right ear for right, and
+silence means straight. Press when a tone starts, let go when it stops.
+
+With `--audio-dir audio_cues/f1_basic`, a race-engineer voice also gives your lap and position,
+"Lights out. Go!" and the finish, also when the steering uses beeps or tones (messages wait
+for a quiet moment). The pack is in the repository.
 
 "Wrong way! Turn around." is not from the model. It comes from the game's wrong-way flag:
 steer either way until it stops.
@@ -108,7 +135,7 @@ Activate the environment (`source .venv/bin/activate`) and stay in the repositor
 late, tell us: the cues would come late too.
 
 ```bash
-python scripts/play_human.py --checkpoint models/cues075_long.pt --player YOURNAME --latency-test
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME --latency-test
 ```
 
 **The three conditions**, on the 50cc Grand Prix (5 laps, 7 CPU karts). Do them in this order.
@@ -116,15 +143,15 @@ Replace `YOURNAME`, and drop `--audio-dir ...` if you have no voice pack:
 
 ```bash
 # 1. see the screen, hear the cues: learn what the cues mean
-python scripts/play_human.py --checkpoint models/cues075_long.pt --player YOURNAME \
-    --state MarioCircuit_M_50cc --screen show --audio-dir audio_cues/f1_chatter
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME \
+    --state MarioCircuit_M_50cc --screen show --audio-dir audio_cues/f1_basic
 
 # 2. blind, with cues: the real test
-python scripts/play_human.py --checkpoint models/cues075_long.pt --player YOURNAME \
-    --state MarioCircuit_M_50cc --screen blind --audio-dir audio_cues/f1_chatter
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME \
+    --state MarioCircuit_M_50cc --screen blind --audio-dir audio_cues/f1_basic
 
 # 3. blind, no cues: the baseline
-python scripts/play_human.py --checkpoint models/cues075_long.pt --player YOURNAME \
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME \
     --state MarioCircuit_M_50cc --screen blind --no-cues
 ```
 
@@ -135,6 +162,17 @@ python scripts/play_human.py --checkpoint models/cues075_long.pt --player YOURNA
 - Useful options: `--show-cue` puts a big arrow on screen with each cue (good in condition 1),
   `--state MarioCircuit_M` for the Time Trial (no opponents), `--tones` for beeps instead of words.
 - To hear what a good run sounds like, `--autopilot` lets the simulated player follow the cues.
+- Other variants to try (one blind Grand Prix each):
+  ```bash
+  # beeps, model with slight and normal cues
+  python scripts/play_human.py --checkpoint models/cues03_gap05.pt --tones --audio-dir audio_cues/f1_basic \
+      --player YOURNAME --state MarioCircuit_M_50cc --screen blind
+  # continuous tones
+  python scripts/play_human.py --checkpoint models/tone05.pt --audio-dir audio_cues/f1_basic \
+      --player YOURNAME --state MarioCircuit_M_50cc --screen blind
+  ```
+  The results include your reaction times (`reaction_press_median_s`, and for tones
+  `reaction_release_median_s`). On a Mac, sound plays directly (no `--windows-audio`).
 
 Do condition 1 two or three times before the blind ones. Then do at least two attempts of each
 blind condition.

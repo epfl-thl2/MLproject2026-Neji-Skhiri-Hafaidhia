@@ -6,6 +6,11 @@ you (as for the simulated player), so the only thing to do is follow the cues.
 Every attempt is measured from the game's memory: race time, lap times, wall
 contacts, time off the road, number of cues.
 
+Tone models (train_rl.py --cues --tone), or --tone with any driving checkpoint: no words.
+A low tone plays in the left ear while you should steer left, a high tone in the right ear
+for right; silence = go straight. Press when a tone starts, let go when it stops. Your
+reaction times (press after a tone starts, release after it stops) are measured and saved.
+
 Three conditions for the experiment:
     --screen show              you see the game            (reference)
     --screen blind             black window, cues spoken   (what the project is about)
@@ -39,12 +44,71 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from advice_video import RATE, TONES, graded_tone, spoken_cues  # noqa: E402
-from kart_assist.cues import CUES, CueActorCritic, CueConfig, CueEnv, cue_parts  # noqa: E402
+from kart_assist.cues import CUES, CueConfig, CueEnv, cue_parts, load_cue_policy  # noqa: E402
 from kart_assist.labels import Steering  # noqa: E402
 from kart_assist.rl import FPS_EMULATOR, RewardConfig, mesen_colours  # noqa: E402
 
 SCALE = 3
 TURN_ALERT = "turn around"   # a fixed rule from the game's wrong-way flag, not the model
+TONE_MODE = False            # set in main() for tone models
+BEEP_SECONDS = {"slight": 0.2, "normal": 0.4, "hard": 0.8}   # --tones: beep length = steering time
+
+
+def beep_for(frequency: float, level: str) -> np.ndarray:
+    """--tones with a word model: one steady beep lasting as long as the cue asks you to steer
+    (the model's hold times: slight 0.2 s, normal 0.4 s, hard 0.8 s). Steer while you hear it."""
+    seconds = BEEP_SECONDS[level]
+    t = np.arange(int(RATE * seconds)) / RATE
+    fade = np.minimum(1.0, np.minimum(t, seconds - t) / 0.01)   # 10 ms fades, no clicks
+    return 0.3 * fade * np.sin(2 * np.pi * frequency * t)
+TONES_LOOP = {"tone left": (400, 1.0, 0.0), "tone right": (800, 0.0, 1.0)}   # Hz, left / right volume
+
+
+def tone_loop(frequency: float, seconds: float = 0.5) -> np.ndarray:
+    """A sine that loops without a click (a whole number of cycles)."""
+    samples = int(RATE * seconds)
+    cycles = round(frequency * seconds)
+    return 0.35 * np.sin(2 * np.pi * cycles * np.arange(samples) / samples)
+
+
+def reaction_times(cue_log: list, keys_log: list, limit: float = 1.5) -> dict:
+    """Seconds from a cue (or a tone starting / stopping) to the matching key press / release.
+
+    cue_log: (seconds, cue text); keys_log: (seconds, left held, right held) at each change.
+    Only counted when the key was not already in the asked state, and within `limit` s.
+    """
+    def state_at(t):
+        held = (0, 0)
+        for when, l, r in keys_log:
+            if when > t:
+                break
+            held = (l, r)
+        return held
+
+    def first_change(t, side, value):
+        for when, l, r in keys_log:
+            if when > t + limit:
+                return None
+            if when >= t and (l, r)[side] == value:
+                return when - t
+        return None
+
+    press, release = [], []
+    previous = None
+    for t, text in cue_log:
+        direction = text.split()[-1]
+        if direction in ("left", "right"):
+            side = 0 if direction == "left" else 1
+            if state_at(t)[side] == 0 and (rt := first_change(t, side, 1)) is not None:
+                press.append(rt)
+        if TONE_MODE and previous in ("left", "right") and direction != previous:
+            side = 0 if previous == "left" else 1
+            if state_at(t)[side] == 1 and (rt := first_change(t, side, 0)) is not None:
+                release.append(rt)
+        previous = direction
+    median = lambda values: round(float(np.median(values)), 3) if values else None
+    return {"reaction_press_median_s": median(press), "reaction_press_count": len(press),
+            "reaction_release_median_s": median(release), "reaction_release_count": len(release)}
 
 
 def event_names(audio_dir: Path | None) -> list[str]:
@@ -54,9 +118,10 @@ def event_names(audio_dir: Path | None) -> list[str]:
 
 def load_sounds(pygame, speech: bool, audio_dir: Path | None) -> dict:
     """cue text -> (pygame Sound, left volume, right volume)."""
-    texts = list(CUES[1:])
-    events = event_names(audio_dir) if speech else []
-    words = spoken_cues(audio_dir, texts + [TURN_ALERT] + events) if speech else None
+    texts = [] if TONE_MODE else list(CUES[1:])
+    spoken = speech or audio_dir is not None   # --tones with --audio-dir: beeps steer, the pack talks
+    events = event_names(audio_dir) if spoken else []
+    words = spoken_cues(audio_dir, (texts if speech else []) + [TURN_ALERT] + events) if spoken else None
     sounds = {}
     for text in events:
         stereo = (np.clip(np.stack([words[text]] * 2, axis=1), -1, 1) * 32767).astype(np.int16)
@@ -65,16 +130,22 @@ def load_sounds(pygame, speech: bool, audio_dir: Path | None) -> dict:
         if text == TURN_ALERT:
             frequency, left, right, level = 220, 1.0, 1.0, "hard"
         else:
-            direction, level = cue_parts(CUES.index(text))
+            direction, level = cue_parts(CUES.index(text), CUES)
             frequency, left, right = TONES[Steering(direction)]
-        mono = words[text] if words else graded_tone(frequency, level)
+        mono = words[text] if words and (speech or text == TURN_ALERT) else beep_for(frequency, level)
         stereo = (np.clip(np.stack([mono, mono], axis=1), -1, 1) * 32767).astype(np.int16)
         sounds[text] = (pygame.sndarray.make_sound(np.ascontiguousarray(stereo)), left, right)
+    if TONE_MODE:
+        for text, (frequency, left, right) in TONES_LOOP.items():
+            mono = tone_loop(frequency)
+            stereo = (np.stack([mono * left, mono * right], axis=1) * 32767).astype(np.int16)
+            sounds[text] = (pygame.sndarray.make_sound(np.ascontiguousarray(stereo)), 1.0, 1.0)
     return sounds
 
 
-def latency_test(pygame) -> None:
-    """Press a key, hear a beep: the gap you feel is your setup's audio delay."""
+def latency_test(pygame, speaker=None) -> None:
+    """Press a key, hear a beep: the gap you feel is your setup's audio delay.
+    With a WindowsSpeaker, the beep goes through cue_speaker_windows.py, as in the game."""
     screen = pygame.display.set_mode((640, 240))
     pygame.display.set_caption("Audio delay test")
     font = pygame.font.SysFont(None, 36)
@@ -87,10 +158,15 @@ def latency_test(pygame) -> None:
                 pygame.quit()
                 return
             if event.type == pygame.KEYDOWN:
-                sound.play()
+                if speaker is not None:
+                    speaker.say("latency beep")
+                else:
+                    sound.play()
                 flash = time.perf_counter()
         screen.fill((255, 230, 0) if time.perf_counter() - flash < 0.1 else (0, 0, 0))
         screen.blit(font.render("Press a key: screen flashes and beeps. ESC quits.", True, (150, 150, 150)), (20, 20))
+        screen.blit(font.render("Sound: " + ("Windows speaker" if speaker is not None else "this program (WSL / local)"),
+                                True, (150, 150, 150)), (20, 60))
         pygame.display.flip()
         time.sleep(0.005)
 
@@ -123,27 +199,36 @@ class WindowsSpeaker:
 
 def cue_samples(speech: bool, audio_dir: Path | None) -> dict:
     """cue text -> (mono samples, left volume, right volume)."""
-    texts = list(CUES[1:])
-    events = event_names(audio_dir) if speech else []
-    words = spoken_cues(audio_dir, texts + [TURN_ALERT] + events) if speech else None
+    texts = [] if TONE_MODE else list(CUES[1:])
+    spoken = speech or audio_dir is not None   # --tones with --audio-dir: beeps steer, the pack talks
+    events = event_names(audio_dir) if spoken else []
+    words = spoken_cues(audio_dir, (texts if speech else []) + [TURN_ALERT] + events) if spoken else None
     out = {text: (words[text], 1.0, 1.0) for text in events}
     for text in texts + [TURN_ALERT]:
         if text == TURN_ALERT:
             frequency, left, right, level = 220, 1.0, 1.0, "hard"
         else:
-            direction, level = cue_parts(CUES.index(text))
+            direction, level = cue_parts(CUES.index(text), CUES)
             frequency, left, right = TONES[Steering(direction)]
-        out[text] = (words[text] if words else graded_tone(frequency, level), left, right)
+        out[text] = (words[text] if words and (speech or text == TURN_ALERT) else beep_for(frequency, level),
+                     left, right)
+    if TONE_MODE:
+        out.update({text: (tone_loop(frequency), left, right) for text, (frequency, left, right) in TONES_LOOP.items()})
     return out
 
 
 def main() -> None:
+    global CUES, TONE_MODE   # the cue list of the loaded model (tap, hold or tone cues)
     parser = argparse.ArgumentParser(description="Play with the cue model's spoken advice")
     parser.add_argument("--checkpoint", type=Path, required=True, help="A train_rl.py --cues checkpoint")
     parser.add_argument("--player", required=True, help="Your name, for the results file")
     parser.add_argument("--screen", choices=["show", "blind"], default="blind")
     parser.add_argument("--no-cues", action="store_true", help="No advice (baseline)")
-    parser.add_argument("--tones", action="store_true", help="Tones instead of spoken words")
+    parser.add_argument("--tone", action="store_true",
+                        help="Tones instead of words; needed only to turn a driving checkpoint into tones")
+    parser.add_argument("--tone-delay", type=float, default=0.4,
+                        help="--tone with a driving checkpoint: reaction time the simulated player assumes")
+    parser.add_argument("--tones", action="store_true", help="Beeps instead of spoken words: each beep lasts as long as you should steer")
     parser.add_argument("--audio-dir", type=Path, help="Recorded words instead of espeak-ng")
     parser.add_argument("--state", default="MarioCircuit_M", help="MarioCircuit_M_50cc for the Grand Prix")
     parser.add_argument("--windows-audio", action="store_true",
@@ -175,20 +260,36 @@ def main() -> None:
 
     args.out.mkdir(parents=True, exist_ok=True)
     source = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    if "cue_policy" not in source:
-        raise SystemExit("Needs a checkpoint from train_rl.py --cues")
+    if "cue_policy" not in source and not args.tone:
+        raise SystemExit("Needs a checkpoint from train_rl.py --cues (or add --tone to a driving checkpoint)")
     frames = source.get("config", {}).get("frame_stack", 2)
     width, height = source["image_width"], source["image_height"]
-    cue_config = CueConfig(**{**source["cue_config"], "delay_jitter": 0.0, "hold_jitter": 0.0})
-    policy = CueActorCritic(frames, width, height)
-    policy.actor.load_state_dict(source["model_state_dict"])
-    policy.load_state_dict(source["cue_policy"])
+    trained = source.get("cue_config") or {"mode": "tone", "delay": args.tone_delay}
+    if args.tone and trained.get("mode") != "tone":
+        trained = {"mode": "tone", "delay": args.tone_delay}
+    cue_config = CueConfig(**{**trained, "delay_jitter": 0.0, "hold_jitter": 0.0})
+    policy, _ = load_cue_policy(source, frames, width, height, cue_config.mode)
     policy.eval()
+    CUES = policy.cues
+    TONE_MODE = cue_config.mode == "tone"
+    BEEP_SECONDS.update(slight=cue_config.hold_slight, normal=cue_config.hold_normal, hard=cue_config.hold_hard)
+    if args.tones and not TONE_MODE and not args.no_cues:
+        print("Beeps: steer for as long as you hear the beep (left ear = left, right ear = right). "
+              + ", ".join(f"{k} {v:g} s" for k, v in BEEP_SECONDS.items()))
+    if cue_config.mode == "hold":
+        print("Hold cues: keep steering after a cue until the next one; 'straight' = stop steering.")
+    if TONE_MODE:
+        print("Tones: low tone in the LEFT ear = steer left, high tone in the RIGHT ear = steer right, "
+              "silence = straight. Press when a tone starts, let go when it stops.")
 
     pygame.mixer.pre_init(RATE, -16, 2, 256)
     pygame.init()
     if args.latency_test:
-        latency_test(pygame)
+        speaker = None
+        if args.windows_audio:
+            speaker = WindowsSpeaker(args.out, {"latency beep": (graded_tone(880, "normal"), 1.0, 1.0)})
+            print("Beeps go to Windows: cue_speaker_windows.py must be running (it prints 'Game connected.')")
+        latency_test(pygame, speaker)
         return
     screen = pygame.display.set_mode((256 * SCALE, 224 * SCALE))
     pygame.display.set_caption(f"Mario Kart Assist - {args.player} - {args.screen}"
@@ -204,6 +305,7 @@ def main() -> None:
     else:
         sounds = load_sounds(pygame, not args.tones, args.audio_dir)
     channel = pygame.mixer.Channel(0)
+    tone_channel = pygame.mixer.Channel(1)   # tone mode: the looping steering tone
 
     env = CueEnv(state=args.state, frames=frames, width=width, height=height, cue=cue_config,
                  reward=RewardConfig(stuck_seconds=args.max_seconds, max_seconds=args.max_seconds))
@@ -217,7 +319,7 @@ def main() -> None:
     def human_buttons():
         if args.autopilot:                     # demo: the simulated player follows the cues
             pygame.event.pump()
-            return env._buttons(env.press)
+            return env.simulated
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
                 held["quit"] = True
@@ -243,7 +345,8 @@ def main() -> None:
                 screen.blit(font.render(f"BLIND  {frame_count / FPS_EMULATOR:5.1f} s", True, (90, 90, 90)), (20, 20))
             if args.show_cue and frame_count < shown["until"]:
                 text = shown["text"]
-                label = ("<<< " + text.upper()) if text.endswith("left") else (text.upper() + " >>>")
+                label = ("<<< " + text.upper()) if text.endswith("left") else \
+                    ("^ STRAIGHT ^" if text == "straight" else text.upper() + " >>>")
                 rendered = big.render(label, True, (255, 230, 0))
                 box = rendered.get_rect(center=(screen.get_width() // 2, screen.get_height() // 3))
                 pygame.draw.rect(screen, (0, 0, 0), box.inflate(30, 20))
@@ -287,12 +390,26 @@ def main() -> None:
     def position():
         return env.retro.data.lookup_value("rank") // 2 + 1
     shown["text"], shown["until"] = "", -1
+    quiet = CUES.index("straight") if TONE_MODE else 0
     while True:
-        cue = 0
+        cue = quiet
         if not args.no_cues:
             with torch.no_grad():
                 cue = int(policy.act(torch.as_tensor(obs).unsqueeze(0), greedy=True)[0].item())
-            if cue and env.frame_count - env.last_cue_frame >= env.gap_frames:
+            if TONE_MODE and cue != env.signal:   # start, stop or switch the tone
+                now_s = env.frame_count / FPS_EMULATOR
+                name = "silence" if cue == quiet else f"tone {CUES[cue]}"
+                if speaker is not None:
+                    speaker.say(name)
+                elif cue == quiet:
+                    tone_channel.stop()
+                else:
+                    tone_channel.play(sounds[name][0], loops=-1)
+                cue_log.append((round(now_s, 2), CUES[cue]))
+                shown["text"], shown["until"] = (CUES[cue], 10**9) if cue != quiet else ("", -1)
+            if TONE_MODE and cue != quiet:
+                last_cue_time = env.frame_count / FPS_EMULATOR   # events wait for silence
+            elif not TONE_MODE and cue and env.frame_count - env.last_cue_frame >= env.gap_frames:
                 last_cue_time = env.frame_count / FPS_EMULATOR
                 if speaker is not None:
                     speaker.say(CUES[cue])
@@ -344,6 +461,8 @@ def main() -> None:
                     if speaker is None and not args.test_seconds:
                         time.sleep(sounds[name][0].get_length() + 0.2)   # let it play before closing
             break
+    if TONE_MODE and speaker is not None:
+        speaker.say("silence")
     final_position = position() if grand_prix else None
     env.close()
     pygame.quit()
@@ -359,7 +478,10 @@ def main() -> None:
         "wall_contacts": int(info["wall_hits"]), "quit_early": held["quit"],
         "ended_stuck": bool(stuck and not info["finished"]), "turn_around_alerts": alerts,
         "final_position": final_position, "events_played": events_played,
-        "cues": len(cue_log), "cues_per_minute": round(len(cue_log) / max(info["seconds"] / 60, 1e-9), 1),
+        "cue_mode": cue_config.mode,
+        "cues": sum(1 for _, text in cue_log if text != "straight"),
+        "cues_per_minute": round(sum(1 for _, text in cue_log if text != "straight") / max(info["seconds"] / 60, 1e-9), 1),
+        **reaction_times(cue_log, keys_log),
         "cue_log": cue_log, "key_changes": keys_log,
     }
     path = args.out / f"{args.player}_{condition}_{args.state}_{stamp}.json"

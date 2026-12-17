@@ -37,11 +37,12 @@ from PIL import Image, ImageDraw  # noqa: E402
 import torch  # noqa: E402
 
 from advice_video import RATE, TONES, graded_tone, spoken_cues  # noqa: E402
-from kart_assist.cues import CUES, DIRECTIONS, CueActorCritic, CueConfig, CueEnv, cue_parts  # noqa: E402
+from kart_assist.cues import DIRECTIONS, CueConfig, CueEnv, cue_parts, load_cue_policy  # noqa: E402
 from kart_assist.labels import Steering  # noqa: E402
 from kart_assist.rl import FPS_EMULATOR, RewardConfig, mesen_colours  # noqa: E402
 
 VIDEO_FPS = 30   # every second emulated frame
+TONE_SOUND = {"left": (400, 0), "right": (800, 1)}   # tone mode: (Hz, ear: 0 left, 1 right)
 
 
 def overlay(frame, cue_text, player, seconds, progress, cues):
@@ -64,6 +65,10 @@ def main() -> None:
                         help="Player variability: each reaction is --delay +- up to this (s)")
     parser.add_argument("--hold-jitter", type=float, default=0.0, help="Each hold x (1 +- up to this)")
     parser.add_argument("--seed", type=int, default=0, help="Random seed for the player variability")
+    parser.add_argument("--tone", action="store_true",
+                        help="Tone cues (a driving checkpoint starts as tones; cue models keep their kind)")
+    parser.add_argument("--hold", action="store_true",
+                        help="Hold cues (a driving checkpoint starts as hold cues; cue models keep their kind)")
     parser.add_argument("--state", default="MarioCircuit_M")
     parser.add_argument("--max-seconds", type=float, default=240.0)
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs" / "drive" / "cues")
@@ -83,13 +88,15 @@ def main() -> None:
     if args.gap is not None:
         cue_config.gap = args.gap
     cue_config.delay_jitter, cue_config.hold_jitter = args.delay_jitter, args.hold_jitter
-    policy = CueActorCritic(frames, width, height)
-    policy.actor.load_state_dict(source["model_state_dict"])
-    if "cue_policy" in source:
-        policy.load_state_dict(source["cue_policy"])
-    else:
-        policy.init_from_steering()
+    if args.hold:
+        cue_config.mode = "hold"
+    if args.tone:
+        cue_config.mode = "tone"
+    tone = cue_config.mode == "tone"
+    policy, continued = load_cue_policy(source, frames, width, height, cue_config.mode)
+    if not continued:
         print("Not a --cues checkpoint: cueing what this driving model would do")
+    CUES = policy.cues
     policy.to(args.device).eval()
 
     env = CueEnv(state=args.state, frames=frames, width=width, height=height, cue=cue_config,
@@ -112,8 +119,12 @@ def main() -> None:
         with torch.no_grad():
             action, _, _ = policy.act(torch.as_tensor(obs).unsqueeze(0).to(args.device), greedy=True)
         cue = int(action.item())
-        heard = cue and env.frame_count - env.last_cue_frame >= env.gap_frames
-        if heard:
+        heard = (cue != env.signal) if tone else (cue and env.frame_count - env.last_cue_frame >= env.gap_frames)
+        if heard and tone:
+            shown["text"], shown["until"] = (f"{CUES[cue]} tone", 10**9) if cue != 1 else ("", -1)
+            log.append((env.frame_count, CUES[cue], DIRECTIONS[env.press]))
+            status["cues"] += cue != 1
+        elif heard:
             shown["text"], shown["until"] = CUES[cue], env.frame_count + round(0.6 * FPS_EMULATOR)
             log.append((env.frame_count, CUES[cue], DIRECTIONS[env.press]))
             status["cues"] += 1
@@ -135,7 +146,7 @@ def main() -> None:
         "time_off_road_share": round(info["off_road_share"], 3), "wall_contacts": int(info["wall_hits"]),
         "cues": int(info["cues"]), "cues_per_minute": round(info["cues_per_minute"], 1),
         "ignored_cues": int(info.get("ignored_cues", 0)),
-        "cue_counts": {c: sum(1 for _, text, _ in log if text == c) for c in CUES[1:]},
+        "cue_counts": {c: sum(1 for _, text, _ in log if text == c) for c in CUES if c not in ("none", "straight")},
     }
     (args.out / f"{name}.summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     with (args.out / f"{name}.cues.csv").open("w", encoding="utf-8", newline="") as file:
@@ -150,11 +161,23 @@ def main() -> None:
         with imageio.get_writer(silent, fps=VIDEO_FPS, macro_block_size=1) as writer:
             for frame in video_frames:
                 writer.append_data(frame)
-        texts = sorted({text for _, text, _ in log}) or ["left"]
+        texts = sorted({text for _, text, _ in log if text in ("left", "right") or not tone}) or ["left"]
         words = spoken_cues(args.audio_dir, texts) if args.speech else None
         track = np.zeros((int((len(video_frames) / VIDEO_FPS + 2) * RATE), 2))
-        for frame_count, text, _ in log:
-            direction, level = cue_parts(CUES.index(text))
+        if tone:   # a continuous tone in one ear while the signal is on
+            changes = [(f, text) for f, text, _ in log] + [(len(video_frames) * 2, "straight")]
+            for (f0, text), (f1, _) in zip(changes, changes[1:]):
+                if text == "straight":
+                    continue
+                start, end = int(f0 / (2 * VIDEO_FPS) * RATE), min(int(f1 / (2 * VIDEO_FPS) * RATE), len(track))
+                frequency, ear = TONE_SOUND[text]
+                t = np.arange(end - start) / RATE
+                track[start:end, ear] += 0.35 * np.sin(2 * np.pi * frequency * t)
+            log_for_beeps = []
+        else:
+            log_for_beeps = log
+        for frame_count, text, _ in log_for_beeps:
+            direction, level = cue_parts(CUES.index(text), CUES)
             frequency, left, right = TONES[Steering(direction)]
             sound = words[text] if words else graded_tone(frequency, level)
             start = int(frame_count / (2 * VIDEO_FPS) * RATE)   # video time of that frame

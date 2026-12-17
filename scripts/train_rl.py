@@ -36,7 +36,7 @@ import gymnasium as gym  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from kart_assist.cues import CueActorCritic, CueConfig, CueEnv  # noqa: E402
+from kart_assist.cues import CueConfig, CueEnv, load_cue_policy  # noqa: E402
 from kart_assist.rl import ActorCritic, KartEnv, RewardConfig  # noqa: E402
 
 
@@ -119,6 +119,14 @@ def main() -> None:
                         help="--cues: human variability, each reaction is --delay +- up to this (s)")
     parser.add_argument("--hold-jitter", type=float, default=0.0,
                         help="--cues: each hold lasts its time x (1 +- up to this), e.g. 0.3")
+    parser.add_argument("--hold", action="store_true",
+                        help="--cues: each cue holds until the next one ('left' ... 'straight') "
+                             "instead of one short steer; a tap-cue --init keeps only its image network")
+    parser.add_argument("--tone", action="store_true",
+                        help="--cues: no words, a tone in the left / right ear while the player should "
+                             "steer (silence = straight); starts as the --init driving model")
+    parser.add_argument("--release-delay", type=float, default=-1.0,
+                        help="--tone: reaction time to a tone stopping (default: same as --delay)")
     parser.add_argument("--hold-slight", type=float, default=0.2, help="--cues: seconds held per cue")
     parser.add_argument("--hold-normal", type=float, default=0.4)
     parser.add_argument("--hold-hard", type=float, default=0.8)
@@ -148,13 +156,13 @@ def main() -> None:
             raise SystemExit("--cues needs a steering-only checkpoint (no hop output)")
         cue = CueConfig(delay=args.delay, hold_slight=args.hold_slight, hold_normal=args.hold_normal,
                         hold_hard=args.hold_hard, cost=args.cue_cost, gap=args.cue_gap,
-                        delay_jitter=args.delay_jitter, hold_jitter=args.hold_jitter)
-        policy = CueActorCritic(frames, width, height)
-        policy.actor.load_state_dict(source["model_state_dict"])
-        if "cue_policy" in source:   # continue a cue model (e.g. with a longer delay)
-            policy.load_state_dict(source["cue_policy"])
-        else:                        # start as "cue what this driving model would do"
-            policy.init_from_steering()
+                        delay_jitter=args.delay_jitter, hold_jitter=args.hold_jitter,
+                        mode="tone" if args.tone else "hold" if args.hold else "tap",
+                        release_delay=args.release_delay)
+        # continue a cue model of the same kind, or start as "cue what this driving model would do"
+        policy, continued = load_cue_policy(source, frames, width, height, cue.mode)
+        print(f"{cue.mode} cues: " + ("continuing the cue model" if continued else
+                                       "cue heads start from the driving output"))
     else:
         if "cue_policy" in source:
             raise SystemExit("This is a --cues checkpoint: add --cues to continue it")

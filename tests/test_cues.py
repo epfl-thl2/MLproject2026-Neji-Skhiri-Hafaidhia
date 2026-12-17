@@ -112,3 +112,52 @@ class CueEnvTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_GYM, "gymnasium not installed (RL runs in WSL / Linux)")
+class HoldCueModelTests(unittest.TestCase):
+    def test_hold_cue_list(self):
+        from kart_assist.cues import CUES, HOLD_CUES, cue_names, cue_parts, state_size
+        self.assertEqual(cue_names("tap"), CUES)
+        self.assertEqual(cue_names("hold"), CUES + ("straight",))
+        self.assertEqual(cue_parts(HOLD_CUES.index("straight"), HOLD_CUES), ("straight", "normal"))
+        self.assertEqual(state_size(7), 14)   # tap models keep their input size
+
+    def test_hold_model_from_a_tap_model(self):
+        from kart_assist.cues import CueActorCritic, CueConfig, HOLD_CUES, load_cue_policy
+        tap = CueActorCritic(2, 32, 28)
+        tap.init_from_steering()
+        source = {"model_state_dict": tap.actor.state_dict(), **tap.checkpoint_entries(CueConfig())}
+        same, continued = load_cue_policy(source, 2, 32, 28)
+        self.assertTrue(continued)
+        self.assertEqual(len(same.cues), 7)
+        hold, continued = load_cue_policy(source, 2, 32, 28, "hold")
+        self.assertFalse(continued)            # new cue heads, same image network
+        self.assertEqual(hold.cues, HOLD_CUES)
+        self.assertEqual(hold.policy_head.out_features, 8)
+        for a, b in zip(hold.actor.parameters(), tap.actor.parameters()):
+            self.assertTrue(torch.equal(a, b))
+
+
+@unittest.skipUnless(HAS_GYM and game_available(), "stable-retro with the Super Mario Kart ROM needed")
+class HoldCueEnvTests(unittest.TestCase):
+    def test_player_keeps_turning_until_straight(self):
+        from kart_assist.cues import HOLD_CUES, PULSE, CueConfig, CueEnv
+        env = CueEnv(cue=CueConfig(mode="hold", delay=0.3), width=32, height=28)
+        try:
+            obs, _ = env.reset(seed=0)
+            self.assertEqual(obs.shape, env.observation_space.shape)
+            left = env.buttons.index("LEFT")
+            env.step(HOLD_CUES.index("left"))          # normal: steer 2/3 of each pulse
+            pressed = []
+            for _ in range(30):                         # 3 s without any new cue
+                env.step(0)
+                pressed.append(int(env.simulated[left]))
+            self.assertEqual(env.press, 0)              # still turning left after 3 s
+            self.assertEqual(env.on_frames, round(2 / 3 * PULSE))
+            env.step(HOLD_CUES.index("straight"))
+            for _ in range(5):
+                env.step(0)
+            self.assertEqual(env.press, 1)              # stopped after "straight" + reaction
+        finally:
+            env.close()
