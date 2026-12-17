@@ -1,3 +1,5 @@
+"""Tests for reading recording manifests, shifting labels and splitting by session."""
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

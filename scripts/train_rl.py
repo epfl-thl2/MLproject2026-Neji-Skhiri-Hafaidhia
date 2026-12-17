@@ -34,12 +34,12 @@ import time
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import gymnasium as gym  # noqa: E402
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import gymnasium as gym
+import numpy as np
+import torch
 
-from kart_assist.cues import CueConfig, CueEnv, load_cue_policy  # noqa: E402
-from kart_assist.rl import ActorCritic, KartEnv, RewardConfig  # noqa: E402
+from kart_assist.cues import CueConfig, CueEnv, load_cue_policy
+from kart_assist.rl import ActorCritic, KartEnv, RewardConfig
 
 
 def make_env(state, frames, hop, width, height, delay=0.0, cue=None, reward=None):

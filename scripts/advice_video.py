@@ -39,8 +39,8 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from kart_assist.audio import LEVELS, CuePolicy, GradedCue, GradedCuePolicy  # noqa: E402
-from kart_assist.labels import Prediction, Steering  # noqa: E402
+from kart_assist.audio import LEVELS, CuePolicy, GradedCue, GradedCuePolicy
+from kart_assist.labels import Prediction, Steering
 
 GAME_FPS = 60.0988
 VIDEO_FPS = 30          # drive_retro keeps every second game frame

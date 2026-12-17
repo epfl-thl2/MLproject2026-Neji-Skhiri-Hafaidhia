@@ -1,3 +1,5 @@
+"""Tests for the command-line interface."""
+
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 import io

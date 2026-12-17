@@ -11,6 +11,7 @@ from kart_assist.labels import Steering
 
 @dataclass(frozen=True)
 class FrameSample:
+    """One recorded screenshot with its steering label."""
     session_id: str
     frame_index: int
     image_path: Path
@@ -95,6 +96,7 @@ def shift_labels(samples: list[FrameSample], shift: int) -> list[FrameSample]:
 def split_by_session(
     samples: list[FrameSample], validation_fraction: float, seed: int
 ) -> tuple[list[FrameSample], list[FrameSample]]:
+    """Random split by whole sessions (used when no splits file is given)."""
     if not 0 < validation_fraction < 1:
         raise ValueError("Validation fraction must be between 0 and 1.")
 
@@ -112,6 +114,7 @@ def split_by_session(
 
 
 def summarize(samples: list[FrameSample]) -> dict:
+    """Number of frames and sessions, and frames per steering class."""
     counts = Counter(sample.steering.value for sample in samples)
     return {
         "frames": len(samples),

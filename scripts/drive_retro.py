@@ -30,12 +30,12 @@ import time
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
+import numpy as np
+from PIL import Image, ImageDraw
 
-from kart_assist.inference import SteeringPredictor  # noqa: E402
-from kart_assist.control import ControlConfig, SteeringController, action_statistics  # noqa: E402
-from kart_assist.labels import CLASS_TO_INDEX  # noqa: E402
+from kart_assist.inference import SteeringPredictor
+from kart_assist.control import ControlConfig, SteeringController, action_statistics
+from kart_assist.labels import CLASS_TO_INDEX
 
 GAME = "SuperMarioKart-Snes"
 FPS = 60.0988                      # SNES NTSC frame rate

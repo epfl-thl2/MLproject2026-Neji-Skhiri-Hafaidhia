@@ -1,3 +1,5 @@
+"""Tests for graded cues (slight / normal / hard) derived from a driving model."""
+
 import unittest
 
 from kart_assist.audio import GradedCue, GradedCuePolicy

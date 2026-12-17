@@ -13,6 +13,7 @@ from kart_assist.manifest import load_samples, shift_labels, summarize
 
 
 def classification_metrics(confusion: torch.Tensor) -> dict:
+    """Accuracy, macro-F1 and per-class precision, recall and F1 from a 3 x 3 confusion matrix (rows: true labels)."""
     confusion = torch.as_tensor(confusion, dtype=torch.long, device="cpu")
     if confusion.shape != (len(CLASSES), len(CLASSES)) or (confusion < 0).any():
         raise ValueError("Expected a nonnegative 3-by-3 confusion matrix.")
@@ -42,12 +43,14 @@ def classification_metrics(confusion: torch.Tensor) -> dict:
 
 
 def majority_metrics(training, validation) -> dict:
+    """Validation metrics of always predicting the most common training class."""
     counts = Counter(sample.steering for sample in training)
     majority = max(CLASSES, key=lambda label: counts[label])
     return constant_metrics(validation, majority)
 
 
 def constant_metrics(samples, label) -> dict:
+    """Metrics of always predicting `label`."""
     confusion = torch.zeros((len(CLASSES), len(CLASSES)), dtype=torch.long)
     for sample in samples:
         confusion[CLASS_TO_INDEX[sample.steering], CLASS_TO_INDEX[label]] += 1
@@ -55,6 +58,7 @@ def constant_metrics(samples, label) -> dict:
 
 
 def hop_metrics(tp: int, fp: int, fn: int, tn: int) -> dict:
+    """Accuracy, precision, recall and F1 of the hop output from its confusion counts."""
     total = tp + fp + fn + tn
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
@@ -69,6 +73,7 @@ def hop_metrics(tp: int, fp: int, fn: int, tn: int) -> dict:
 
 
 def evaluate(model, loader, device) -> dict:
+    """Score a model on a data loader: steering metrics, plus hop metrics for hop models."""
     model.eval()
     confusion = torch.zeros((len(CLASSES), len(CLASSES)), dtype=torch.long)
     hop_counts = [0, 0, 0, 0]   # tp, fp, fn, tn
@@ -95,6 +100,7 @@ def evaluate(model, loader, device) -> dict:
 def evaluate_checkpoint(checkpoint: Path, source: Path, device: str = "auto",
                         batch_size: int = 64, allow_overlap: bool = False,
                         split: str | None = None, splits_file: Path | None = None) -> dict:
+    """Evaluate a saved checkpoint on recorded races, refusing races used for training or model selection unless allow_overlap is set."""
     from kart_assist.inference import SteeringPredictor
     from kart_assist.labels import Steering
     from kart_assist.splits import SPLITS, partition, read_splits
@@ -149,6 +155,7 @@ def evaluate_checkpoint(checkpoint: Path, source: Path, device: str = "auto",
 
 
 def write_report(path: Path, report: dict) -> None:
+    """Write a JSON report atomically (temporary file, then rename)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")

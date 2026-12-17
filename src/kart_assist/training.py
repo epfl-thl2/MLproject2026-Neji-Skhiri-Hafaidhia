@@ -1,3 +1,5 @@
+"""Imitation training of the steering CNN, with session-based splits and leakage checks."""
+
 from collections import Counter
 import copy
 import math
@@ -61,6 +63,8 @@ def class_weights(counts: Counter, total: int, mode: str) -> list[float]:
 
 
 def train(source: Path, output: Path, config: TrainingConfig, init: Path | None = None) -> dict:
+    """Train a steering CNN on the manifests under `source` and save the best epoch
+    (by validation macro-F1) to `output`, with a .metrics.json report next to it."""
     if init is not None and Path(init).resolve() == Path(output).resolve():
         raise ValueError("--output must differ from --init, so the starting model is kept.")
     torch.manual_seed(config.seed)

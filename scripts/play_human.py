@@ -45,13 +45,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from advice_video import RATE, TONES, graded_tone, spoken_cues  # noqa: E402
-from kart_assist.cues import CUES, CueConfig, CueEnv, cue_parts, load_cue_policy  # noqa: E402
-from kart_assist.labels import Steering  # noqa: E402
-from kart_assist.rl import FPS_EMULATOR, RewardConfig, mesen_colours  # noqa: E402
+from advice_video import RATE, TONES, graded_tone, spoken_cues
+from kart_assist.cues import CUES, CueConfig, CueEnv, cue_parts, load_cue_policy
+from kart_assist.labels import Steering
+from kart_assist.rl import FPS_EMULATOR, RewardConfig, mesen_colours
 
 SCALE = 3
 TURN_ALERT = "turn around"   # a fixed rule from the game's wrong-way flag, not the model

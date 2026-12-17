@@ -8,6 +8,7 @@ from kart_assist.labels import Prediction, Steering
 
 
 class CuePolicy:
+    """Give a cue when the model is confident and stable, without repeating it too often."""
     def __init__(self, threshold: float = 0.65, min_interval: float = 0.25,
                  repeat_interval: float = 1.0, stable_frames: int = 1) -> None:
         if not all(math.isfinite(value) for value in (threshold, min_interval, repeat_interval)):

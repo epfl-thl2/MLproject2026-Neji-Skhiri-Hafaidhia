@@ -1,3 +1,5 @@
+"""The steering CNN: three convolution blocks and a small classifier, optionally with a hop output."""
+
 import torch
 from torch import nn
 
@@ -50,6 +52,7 @@ class SteeringCNN(nn.Module):
 
 
 def resolve_device(requested: str = "auto") -> torch.device:
+    """The torch device for "auto": CUDA, then Apple MPS, then CPU."""
     if requested != "auto":
         return torch.device(requested)
     if torch.cuda.is_available():

@@ -1,3 +1,5 @@
+"""Image preprocessing shared by training and inference: resize and scale to [0, 1]."""
+
 import numpy as np
 from PIL import Image
 import torch

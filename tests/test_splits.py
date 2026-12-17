@@ -1,3 +1,5 @@
+"""Tests for the fixed train / validation / test assignment of sessions."""
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

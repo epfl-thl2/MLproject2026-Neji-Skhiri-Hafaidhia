@@ -18,7 +18,7 @@ import sys
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from kart_assist.splits import SPLITS, SplitEntry, add_sessions, read_splits, write_splits  # noqa: E402
+from kart_assist.splits import SPLITS, SplitEntry, add_sessions, read_splits, write_splits
 
 
 def find_sessions(raw: Path) -> set[str]:

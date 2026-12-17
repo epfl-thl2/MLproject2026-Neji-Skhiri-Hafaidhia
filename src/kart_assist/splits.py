@@ -19,6 +19,7 @@ FIELDS = ("session_id", "split", "driver", "style")
 
 @dataclass(frozen=True)
 class SplitEntry:
+    """One session's split, driver and style (clean or messy)."""
     session_id: str
     split: str
     driver: str
@@ -26,10 +27,12 @@ class SplitEntry:
 
 
 def driver_of(session_id: str) -> str:
+    """Driver name: the part of a session ID before the first underscore."""
     return session_id.split("_", 1)[0]
 
 
 def read_splits(path: Path) -> dict[str, SplitEntry]:
+    """Read data/splits.csv into a dict keyed by session ID, with format checks."""
     if not path.is_file():
         raise ValueError(f"Splits file not found: {path}. Run scripts/update_splits.py first.")
     entries = {}
@@ -50,6 +53,7 @@ def read_splits(path: Path) -> dict[str, SplitEntry]:
 
 
 def write_splits(path: Path, entries: dict[str, SplitEntry]) -> None:
+    """Write the splits file atomically, sorted by session ID."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     with temporary.open("w", encoding="utf-8", newline="") as file:

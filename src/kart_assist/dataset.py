@@ -1,3 +1,5 @@
+"""PyTorch dataset of recorded screenshots and steering labels, with optional frame stacking."""
+
 from collections import Counter, defaultdict
 
 from PIL import Image

@@ -1,3 +1,5 @@
+# Final imitation settings: two stacked frames, square-root class weights, fixed
+# train / validation / test splits from data/splits.csv.
 [training]
 image_width = 128
 image_height = 112

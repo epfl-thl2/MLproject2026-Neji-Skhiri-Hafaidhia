@@ -1,3 +1,5 @@
+"""Training settings, read from the [training] table of a TOML file in configs/."""
+
 from dataclasses import dataclass
 from pathlib import Path
 import tomllib
@@ -6,6 +8,7 @@ import math
 
 @dataclass(frozen=True)
 class TrainingConfig:
+    """Hyperparameters of an imitation training run (see configs/baseline.toml)."""
     image_width: int = 128
     image_height: int = 112
     batch_size: int = 64

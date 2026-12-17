@@ -33,14 +33,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+from PIL import Image, ImageDraw
+import torch
 
-from advice_video import RATE, TONES, graded_tone, spoken_cues  # noqa: E402
-from kart_assist.cues import DIRECTIONS, CueConfig, CueEnv, cue_parts, load_cue_policy  # noqa: E402
-from kart_assist.labels import Steering  # noqa: E402
-from kart_assist.rl import FPS_EMULATOR, RewardConfig, mesen_colours  # noqa: E402
+from advice_video import RATE, TONES, graded_tone, spoken_cues
+from kart_assist.cues import DIRECTIONS, CueConfig, CueEnv, cue_parts, load_cue_policy
+from kart_assist.labels import Steering
+from kart_assist.rl import FPS_EMULATOR, RewardConfig, mesen_colours
 
 VIDEO_FPS = 30   # every second emulated frame
 TONE_SOUND = {"left": (400, 0), "right": (800, 1)}   # tone mode: (Hz, ear: 0 left, 1 right)

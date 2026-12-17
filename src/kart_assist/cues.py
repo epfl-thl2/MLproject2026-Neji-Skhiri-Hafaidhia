@@ -46,6 +46,7 @@ PULSE = 6   # frames (0.1 s): in hold mode, slight / normal steer for part of ea
 
 
 def cue_names(mode: str = "tap") -> tuple[str, ...]:
+    """The cues a model of this mode can give (tap, hold or tone)."""
     return {"hold": HOLD_CUES, "tone": DIRECTIONS}.get(mode, CUES)
 
 
@@ -65,6 +66,7 @@ def cue_parts(cue: int, names: tuple[str, ...] = HOLD_CUES) -> tuple[str, str]:
 
 @dataclass
 class CueConfig:
+    """How the simulated player reacts to cues, and what each cue costs."""
     delay: float = 0.5          # player's reaction time (s): cue heard -> button pressed
     hold_slight: float = 0.2    # how long the player holds the direction (s)
     hold_normal: float = 0.4

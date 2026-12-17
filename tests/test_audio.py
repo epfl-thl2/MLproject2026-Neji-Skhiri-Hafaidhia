@@ -1,3 +1,5 @@
+"""Tests for the rule-based cue filter (kart_assist.audio.CuePolicy)."""
+
 import unittest
 
 from kart_assist.audio import CuePolicy

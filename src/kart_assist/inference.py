@@ -1,3 +1,5 @@
+"""Load a trained steering checkpoint and predict from screenshots, one frame at a time."""
+
 from collections import deque
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from kart_assist.preprocessing import FramePreprocessor
 
 
 class SteeringPredictor:
+    """A trained steering checkpoint, ready to predict from screenshots."""
     def __init__(self, checkpoint_path: Path, device: str = "auto") -> None:
         self.device = resolve_device(device)
         checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)

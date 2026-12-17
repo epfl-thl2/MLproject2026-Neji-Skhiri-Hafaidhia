@@ -1,3 +1,5 @@
+"""Command-line interface: `python -m kart_assist inspect | train | evaluate | predict`."""
+
 import argparse
 import json
 from pathlib import Path
@@ -7,6 +9,7 @@ from kart_assist.manifest import audit_images, load_samples, summarize
 
 
 def inspect_data(args):
+    """Validate the manifests under --data and print class counts (and image checks)."""
     samples = load_samples(args.data)
     report = summarize(samples)
     if args.check_images:
@@ -15,6 +18,7 @@ def inspect_data(args):
 
 
 def train_model(args):
+    """Train a steering CNN and print the best validation metrics."""
     from kart_assist.training import train
 
     config = TrainingConfig.from_file(args.config) if args.config else TrainingConfig()
@@ -24,6 +28,7 @@ def train_model(args):
 
 
 def evaluate_model(args):
+    """Score a checkpoint on races it was not trained on (or on one split of data/splits.csv)."""
     from kart_assist.evaluation import evaluate_checkpoint, write_report
 
     report = evaluate_checkpoint(args.checkpoint, args.data, args.device,
@@ -35,6 +40,7 @@ def evaluate_model(args):
 
 
 def predict_image(args):
+    """Print the predicted steering and its probability for one screenshot."""
     from PIL import Image
     from kart_assist.inference import SteeringPredictor
 
@@ -45,6 +51,7 @@ def predict_image(args):
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Command-line arguments of every sub-command."""
     parser = argparse.ArgumentParser(description="Mario Kart Assist: data checks, training, evaluation")
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -84,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Entry point of `python -m kart_assist` and of the `kart-assist` command."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

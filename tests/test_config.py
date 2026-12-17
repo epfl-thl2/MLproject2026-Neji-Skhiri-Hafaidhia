@@ -1,3 +1,5 @@
+"""Tests for loading and validating training configurations."""
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

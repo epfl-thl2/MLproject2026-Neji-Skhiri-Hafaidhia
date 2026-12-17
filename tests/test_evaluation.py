@@ -1,3 +1,5 @@
+"""Tests for classification metrics and held-out evaluation."""
+
 import unittest
 from importlib.util import find_spec
 

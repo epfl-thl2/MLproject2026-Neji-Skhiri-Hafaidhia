@@ -1,3 +1,5 @@
+"""Tests for the stable-retro environment and the actor-critic (skipped without stable-retro)."""
+
 import importlib.util
 import unittest
 

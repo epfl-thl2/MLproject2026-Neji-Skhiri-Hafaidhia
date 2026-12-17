@@ -1,3 +1,5 @@
+"""Tests for the optional steering stabilization (kart_assist.control)."""
+
 import unittest
 
 from kart_assist.control import ControlConfig, SteeringController, action_statistics

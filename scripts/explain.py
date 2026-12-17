@@ -31,15 +31,15 @@ import sys
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+from PIL import Image, ImageDraw
+import torch
 
-from kart_assist.dataset import frame_histories  # noqa: E402
-from kart_assist.inference import SteeringPredictor  # noqa: E402
-from kart_assist.labels import CLASSES  # noqa: E402
-from kart_assist.manifest import load_samples, shift_labels  # noqa: E402
-from kart_assist.splits import read_splits  # noqa: E402
+from kart_assist.dataset import frame_histories
+from kart_assist.inference import SteeringPredictor
+from kart_assist.labels import CLASSES
+from kart_assist.manifest import load_samples, shift_labels
+from kart_assist.splits import read_splits
 
 # Screen regions in a 256 x 224 Time Trial screenshot (the camera follows the kart).
 REGIONS = {
@@ -177,7 +177,7 @@ def main() -> None:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    mean = lambda key, subset: round(float(np.mean([r[key] for r in subset])), 3) if subset else None  # noqa: E731
+    mean = lambda key, subset: round(float(np.mean([r[key] for r in subset])), 3) if subset else None
     summary = {
         "checkpoint": str(args.checkpoint),
         "sessions": sessions,

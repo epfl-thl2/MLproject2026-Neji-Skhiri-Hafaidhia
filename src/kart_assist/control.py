@@ -9,6 +9,7 @@ from kart_assist.labels import CLASSES, CLASS_TO_INDEX, Steering
 
 @dataclass(frozen=True)
 class ControlConfig:
+    """Thresholds of SteeringController: probability margins in [0, 1], times in seconds."""
     enter_margin: float = 0.12
     exit_margin: float = 0.03
     reversal_margin: float = 0.15

@@ -1,3 +1,5 @@
+"""Tests for cue learning: cue lists, the simulated player and cue models."""
+
 import importlib.util
 import unittest
 

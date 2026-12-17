@@ -42,6 +42,7 @@ def progress(info: dict) -> int:
 
 @dataclass
 class RewardConfig:
+    """Reward terms per decision (0.1 s) and episode limits of KartEnv."""
     checkpoint: float = 1.0        # per checkpoint passed (150 for a full race)
     time: float = -0.01            # per decision, so finishing sooner pays
     off_road: float = -0.05        # per decision spent off the road
