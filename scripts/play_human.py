@@ -226,7 +226,7 @@ def main() -> None:
     global CUES, TONE_MODE   # the cue list of the loaded model (tap, hold or tone cues)
     parser = argparse.ArgumentParser(description="Play with the cue model's spoken advice")
     parser.add_argument("--checkpoint", type=Path, required=True, help="A train_rl.py --cues checkpoint")
-    parser.add_argument("--player", required=True, help="Your name, for the results file")
+    parser.add_argument("--player", required=True, help="Player name, used in the results file names")
     parser.add_argument("--screen", choices=["show", "blind"], default="blind")
     parser.add_argument("--no-cues", action="store_true", help="No advice (baseline)")
     parser.add_argument("--tone", action="store_true",

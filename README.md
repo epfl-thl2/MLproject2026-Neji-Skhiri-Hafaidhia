@@ -3,7 +3,7 @@
 **Learning audio guidance for blind Super Mario Kart players**
 EPFL Machine Learning project (2026) · Youssef Neji, Ghaith Skhiri, Amine Hafaidhia
 
-Racing games are almost entirely visual. This project trains a model to drive **Super Mario Kart (SNES, 1992)** from the screen, then uses reinforcement learning a second time to learn **what to tell a human player, and when**, so that the player can steer without seeing the screen. The player keeps full control: the model only gives audio cues.
+Racing games are almost entirely visual. We train a model to drive **Super Mario Kart (SNES, 1992)** from the screen, then use reinforcement learning a second time to learn **what to tell a human player, and when**, so that the player can steer without seeing the screen. The player keeps full control: the model only gives audio cues.
 
 ```mermaid
 flowchart LR
@@ -16,9 +16,9 @@ flowchart LR
 
 ## How it works
 
-1. **Imitation learning.** A small CNN (155k parameters, two stacked frames) learns left / straight / right from 48 recorded races on Mario Circuit 1.
+1. **Imitation learning.** A small CNN (155k parameters, two stacked frames) learns left / straight / right from 48 races we recorded on Mario Circuit 1.
 2. **RL driving.** PPO fine-tunes it in [stable-retro](https://github.com/Farama-Foundation/stable-retro), rewarded for track progress and penalised for walls and leaving the road. It is also trained with a reaction delay, so it learns to steer early.
-3. **Learning the cues.** The cue policy does not steer: it speaks to a **simulated player** who reacts after a delay (with human-like variability). RL learns how often and how early to speak. Three designs were compared:
+3. **Learning the cues.** The cue policy does not steer: it speaks to a **simulated player** who reacts after a delay (with human-like variability). RL learns how often and how early to speak. We compared three designs:
    - **word cues** ("left", "hard right"), each a short steer;
    - **held word cues** ("left" until "straight"), a negative result;
    - **continuous tones**: a low tone in the left ear while you should steer left, a high tone in the right ear for right, silence for straight.
@@ -67,7 +67,7 @@ tests/                unit tests (python -m pytest)
 ## Getting started
 
 - **[SETUP.md](SETUP.md)**: installation on Windows, Ubuntu and macOS, and every step of the pipeline (recording, training, RL, cue models, human tests, cluster runs).
-- **[PLAYTEST.md](PLAYTEST.md)**: short guide to play blind with the cues and send back your results.
+- **[PLAYTEST.md](PLAYTEST.md)**: short guide to play blind with our cues and read your results.
 - **[data/README.md](data/README.md)**: recording format and naming.
 
-Not included: the game ROM (use your own copy of Super Mario Kart, USA), the raw recordings and intermediate training runs.
+Not included: the game ROM (use your own copy of Super Mario Kart, USA), our raw recordings and the intermediate training runs.

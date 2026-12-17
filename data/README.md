@@ -1,15 +1,15 @@
 # Data organization
 
-Keep large files in the team's shared storage. Copy or synchronize them into `data/raw/` locally before training. Do not commit recordings, ROMs, firmware, screenshots or checkpoints to Git.
+Recordings are large and are not part of this repository: keep them in your own storage and copy them into `data/raw/` before training. Do not commit recordings, ROMs, firmware, screenshots or checkpoints to Git.
 
-Each recording session must have a unique ID, such as `amine_mariocircuit1_001`. Store its screenshots and its CSV manifest together. Subfolders in `data/raw/` are supported.
+Each recording session must have a unique ID, such as `player1_mariocircuit1_001`. Store its screenshots and its CSV manifest together. Subfolders in `data/raw/` are supported.
 
 ```text
 data/raw/
-  amine_mariocircuit1_001/
-    amine_mariocircuit1_001_manifest.csv
-    amine_mariocircuit1_001_frame_00000006.png
-    amine_mariocircuit1_001_frame_00000012.png
+  player1_mariocircuit1_001/
+    player1_mariocircuit1_001_manifest.csv
+    player1_mariocircuit1_001_frame_00000006.png
+    player1_mariocircuit1_001_frame_00000012.png
 ```
 
 Required CSV columns:

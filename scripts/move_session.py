@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
     python scripts/move_session.py                      # asks for the session ID
-    python scripts/move_session.py neji_mariocircuit1_005
+    python scripts/move_session.py player1_mariocircuit1_005
     python scripts/move_session.py <id> --source "C:/path/to/export_session"
 
 The Mesen export folder is found automatically on Windows. On other systems,
@@ -46,7 +46,7 @@ def find_source(explicit: str | None) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Move an exported session into data/raw/<id>/")
-    parser.add_argument("session_id", nargs="?", help="e.g. neji_mariocircuit1_005")
+    parser.add_argument("session_id", nargs="?", help="e.g. player1_mariocircuit1_005")
     parser.add_argument("--source", help="Mesen export folder (default: auto-detect)")
     args = parser.parse_args()
 

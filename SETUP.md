@@ -1,6 +1,6 @@
 # Setup and usage
 
-This guide installs the project on **Windows**, **Ubuntu** or **macOS** and walks through every step of the pipeline. Run all commands from the repository root with the project environment active.
+This guide installs our project on **Windows**, **Ubuntu** or **macOS** and walks through every step of the pipeline we used, so that you can reproduce the results or train your own models. Run all commands from the repository root with the project environment active.
 
 | Part of the project | Windows | Ubuntu | macOS (Apple Silicon) |
 |---|---|---|---|
@@ -101,18 +101,18 @@ python scripts/retro_check.py
 Demonstrations are recorded in [Mesen 2](https://www.mesen.ca) (Windows, Linux, macOS) with these fixed settings: Super Mario Kart (USA), Time Trial, Mario Circuit 1, Mario, no video filter, overscan top 7 / bottom 8. Check that everyone uses the same ROM (`shasum -a 256 game.sfc` on macOS/Linux, `Get-FileHash game.sfc` in PowerShell).
 
 1. **Smoke test.** Start a race, open *Debug > Script Window*, load `scripts/mesen/smoke_test.lua`, allow script I/O, run it (F5) and press left/right: the log shows the buttons and saves `smoke_test.png` (must be 256 × 224).
-2. **Record.** Load `scripts/mesen/export_session.lua`, set `SESSION_ID` to a unique name such as `amine_mariocircuit1_001`, start it at the beginning of the race and stop it at the finish. It saves a screenshot every 6 frames (0.1 s) and a CSV with the buttons held.
+2. **Record.** Load `scripts/mesen/export_session.lua`, set `SESSION_ID` to a unique name such as `player1_mariocircuit1_001`, start it at the beginning of the race and stop it at the finish. It saves a screenshot every 6 frames (0.1 s) and a CSV with the buttons held.
 3. **Bring the race into the project**, filter it and assign it to a split:
    ```bash
-   python scripts/move_session.py amine_mariocircuit1_001    # from Mesen's export folder to data/raw/
+   python scripts/move_session.py player1_mariocircuit1_001  # from Mesen's export folder to data/raw/
    python scripts/filter_sessions.py                         # keeps only frames while the race timer runs -> data/processed/
    python scripts/update_splits.py                           # assigns new races to train / validation / test
    python scripts/update_splits.py --messy <session_id>      # for races with deliberate mistakes
    python -m kart_assist inspect --data data/processed --check-images
    ```
-   Commit `data/splits.csv` so the whole team trains on the same split. The format of a recording is described in [data/README.md](data/README.md).
+   Commit `data/splits.csv` so that every copy of the repository trains and evaluates on the same split. The format of a recording is described in [data/README.md](data/README.md).
 
-The 48 races used for the report (35 clean, 13 messy) are split 31 / 9 / 8 into train / validation / test.
+The 48 races we recorded for the report (35 clean, 13 messy) are split 31 / 9 / 8 into train / validation / test.
 
 ## 4. Imitation learning
 
@@ -218,7 +218,7 @@ python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --s
 
 On Windows (WSL), start `py scripts\cue_speaker_windows.py` in PowerShell first and add `--windows-audio`.
 
-The step-by-step protocol for teammates is in [PLAYTEST.md](PLAYTEST.md).
+A step-by-step play-test protocol is in [PLAYTEST.md](PLAYTEST.md).
 
 ### Voice packs
 
@@ -231,7 +231,7 @@ python scripts/make_cue_voices.py --engine espeak --pack f1 --out audio_cues/f1_
 
 ## 8. Running on a GPU cluster
 
-RL is the expensive part: most of the time is spent running emulators, one per CPU core, while the network updates run on the GPU. We used one V100 with 16 CPU cores and 64 GB RAM. On the cluster, install as for Ubuntu, copy the integration and ROM (section 2), then inside `tmux`:
+RL is the expensive part: most of the time is spent running emulators, one per CPU core, while the network updates run on the GPU. We used one V100 GPU with 16 CPU cores and 64 GB of RAM. On the cluster, install as for Ubuntu, copy the integration and ROM (section 2), then inside `tmux`:
 
 ```bash
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1   # one thread per emulator process

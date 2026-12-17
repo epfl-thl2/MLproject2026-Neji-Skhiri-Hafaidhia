@@ -3,7 +3,7 @@
 Run from the repository root:
     python scripts/explain.py --checkpoint models/sqrt_shift0.pt
     python scripts/explain.py --checkpoint models/sqrt_shift0.pt --split test --per-race 16
-    python scripts/explain.py --checkpoint models/sqrt_shift0.pt --sessions neji_mariocircuit1_005 --mistakes
+    python scripts/explain.py --checkpoint models/sqrt_shift0.pt --sessions player1_mariocircuit1_005 --mistakes
 
 For each chosen frame, the areas that pushed the model most toward its answer
 are coloured red. Frames come from validation races by default (never trained

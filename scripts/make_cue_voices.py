@@ -18,7 +18,7 @@ Voices:
                       British male: en-GB-RyanNeural, en-GB-ThomasNeural
     --engine espeak   espeak-ng (robotic, but nothing to download)
     --engine files    your own recordings: put left.wav, hard_left.wav, ... in --source
-                      (record a teammate who agrees, then let this script add the radio effect)
+                      (record someone who agrees to it, then let this script add the radio effect)
 
 Usage (environment active, from the repository root):
     python scripts/make_cue_voices.py --engine edge --pack f1 --out audio_cues/f1_edge

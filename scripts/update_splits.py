@@ -7,7 +7,7 @@ Usage (from the repository root), after moving new races into data/raw/:
 Each new session gets its split from a fixed rule (see src/kart_assist/splits.py):
 within each driver and style, races take turns through
 train, validation, train, test, train, train. Sessions already in the file never
-change split. Commit data/splits.csv afterwards so the team shares the same split.
+change split. Commit data/splits.csv afterwards so every copy of the repository uses the same split.
 """
 
 import argparse

@@ -1,7 +1,7 @@
 """Fixed train/validation/test assignment of whole recording sessions.
 
 The assignment lives in a CSV file kept in git (data/splits.csv), so every
-teammate trains and evaluates on the same split, and a session never changes
+copy of the repository trains and evaluates on the same split, and a session never changes
 split once assigned. New sessions are assigned by a fixed rule: within each
 (driver, style) group, sessions take turns through CYCLE in the order they are
 added. This spreads every kind of race over all three splits (about 67% train,

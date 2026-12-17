@@ -1,9 +1,13 @@
-# Blind play test (macOS)
+# Play blind with our audio guidance
 
-You play Super Mario Kart with a black screen while the cue model tells you when to steer.
-The game runs in stable-retro, in a window drawn by `scripts/play_human.py`. Accelerate is
-held for you, so you only steer, with the arrow keys. Every attempt is measured from the
-game's memory (race time, lap times, wall hits, time off the road, cues heard) and saved.
+We trained models that guide a player through Super Mario Kart by sound. This guide lets
+you try them yourself: you play with a black screen while a cue model tells you when to
+steer. The game runs in stable-retro, in a window drawn by `scripts/play_human.py`.
+Accelerate is held for you, so you only steer, with the arrow keys. Every attempt is
+measured from the game's memory (race time, lap times, wall hits, time off the road, cues
+heard) and saved.
+
+The steps below are written for macOS.
 
 Tested setup: Apple Silicon Mac (M1 or later), Python 3.12. On an Intel Mac, stable-retro has
 no ready-made package and must be compiled. On Ubuntu or Windows, install as in
@@ -133,26 +137,26 @@ steer either way until it stops.
 Activate the environment (`source .venv/bin/activate`) and stay in the repository folder.
 
 **Audio delay check** (once). Press a key and you hear a beep. If the beep comes clearly
-late, tell us: the cues would come late too.
+late, the cues will come late too: try another audio output (wired headphones work best).
 
 ```bash
-python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME --latency-test
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --latency-test
 ```
 
 **The three conditions**, on the 50cc Grand Prix (5 laps, 7 CPU karts). Do them in this order.
-Replace `YOURNAME`, and drop `--audio-dir ...` if you have no voice pack:
+Replace `NAME` with any name for your results files:
 
 ```bash
 # 1. see the screen, hear the cues: learn what the cues mean
-python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME \
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME \
     --state MarioCircuit_M_50cc --screen show --audio-dir audio_cues/f1_basic
 
 # 2. blind, with cues: the real test
-python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME \
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME \
     --state MarioCircuit_M_50cc --screen blind --audio-dir audio_cues/f1_basic
 
 # 3. blind, no cues: the baseline
-python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME \
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME \
     --state MarioCircuit_M_50cc --screen blind --no-cues
 ```
 
@@ -167,10 +171,10 @@ python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME
   ```bash
   # beeps, model with slight and normal cues
   python scripts/play_human.py --checkpoint models/cues03_gap05.pt --tones --audio-dir audio_cues/f1_basic \
-      --player YOURNAME --state MarioCircuit_M_50cc --screen blind
+      --player NAME --state MarioCircuit_M_50cc --screen blind
   # continuous tones
   python scripts/play_human.py --checkpoint models/tone05.pt --audio-dir audio_cues/f1_basic \
-      --player YOURNAME --state MarioCircuit_M_50cc --screen blind
+      --player NAME --state MarioCircuit_M_50cc --screen blind
   ```
   The results include your reaction times (`reaction_press_median_s`, and for tones
   `reaction_release_median_s`). On a Mac, sound plays directly (no `--windows-audio`).
@@ -178,17 +182,15 @@ python scripts/play_human.py --checkpoint models/cues075_gp.pt --player YOURNAME
 Do condition 1 two or three times before the blind ones. Then do at least two attempts of each
 blind condition.
 
-## 6. Send us the results
+## 6. Your results
 
 Results go to `runs/human/` (not tracked by git): one `.json` file per attempt with the full
-details, and `attempts.csv` with one line per attempt. Zip the folder and send it on the group
-chat:
+details (race and lap times, wall contacts, time off the road, every cue and key change, your
+median reaction times), and `attempts.csv` with one line per attempt.
 
-```bash
-zip -r human_YOURNAME.zip runs/human
-```
-
-Also tell us briefly how it felt. Were the cues early or late? Too many? Which cue confused you?
+For reference, our simulated player finishes the Grand Prix in about 108 s with
+`cues075_gp` (0.75 s reactions) and about 101 s with `tone05` (0.5 s reactions). Comparing
+the blind attempts with and without cues shows how much the guidance helps you.
 
 ## Troubleshooting
 

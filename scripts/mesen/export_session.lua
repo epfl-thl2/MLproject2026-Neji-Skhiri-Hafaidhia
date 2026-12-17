@@ -1,6 +1,6 @@
 -- Run this during a time trial replay or live race after the smoke test works.
 -- Give every race a unique session ID. Reload the script for a new race.
-local SESSION_ID = "yourname_mariocircuit1_001"
+local SESSION_ID = "player1_mariocircuit1_001"
 local FRAME_STRIDE = 6  -- About 10 samples per second for NTSC gameplay.
 
 assert(SESSION_ID:match("^[%w_%-]+$"), "Session ID must contain only letters, digits, underscores or hyphens.")
