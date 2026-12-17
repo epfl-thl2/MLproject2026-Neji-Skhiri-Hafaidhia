@@ -6,7 +6,7 @@
 # player reacting after 0.4 s, then 0.5 s (with variability), so each stage leaves a
 # model for a different reaction time. 2/3 of the games are Grand Prix races.
 #
-# Usage, in the job, inside tmux (from /neji/kart):
+# Usage, on the cluster inside tmux, from the repository folder:
 #     DRY=1 bash scripts/rl_chain_tone.sh   # only print the commands
 #     bash scripts/rl_chain_tone.sh         # START=... to start from another driving model
 # A stage whose last.pt exists is skipped, so it can be started again after an interruption.
@@ -14,7 +14,7 @@
 set -u
 set -o pipefail
 cd "$(dirname "$0")/.."
-[ -f /neji/venvs/kart/bin/activate ] && source /neji/venvs/kart/bin/activate
+[ -n "${VENV:-}" ] && source "$VENV/bin/activate"   # optional, e.g. VENV=~/venvs/kart
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 COMMON="--cues --tone --cue-cost 0.02 --envs 16 --steps 256 --critic-warmup 5 --eval-every 10 \

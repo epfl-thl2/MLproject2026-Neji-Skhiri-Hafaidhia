@@ -1,6 +1,6 @@
 """Quick check of the Super Mario Kart integration in stable-retro.
 
-Run from Ubuntu (WSL), in the project environment, from the repository root:
+Run in the project environment (Linux, WSL or macOS), from the repository root:
     python scripts/retro_check.py
 
 Holds accelerate for about 10 seconds from the default start state, prints the

@@ -6,7 +6,9 @@ held for you, so you only steer, with the arrow keys. Every attempt is measured 
 game's memory (race time, lap times, wall hits, time off the road, cues heard) and saved.
 
 Tested setup: Apple Silicon Mac (M1 or later), Python 3.12. On an Intel Mac, stable-retro has
-no ready-made package and must be compiled. Tell Neji before you try that.
+no ready-made package and must be compiled. On Ubuntu or Windows, install as in
+[SETUP.md](SETUP.md) (sections 1 and 2) and use the same commands from step 3 on; on
+Windows (WSL), also add `--windows-audio` and start `scripts\cue_speaker_windows.py` first.
 
 ## 1. Install (once)
 
@@ -18,7 +20,7 @@ git clone git@github.com:epfl-thl2/MLproject2026-Neji-Skhiri-Hafaidhia.git
 cd MLproject2026-Neji-Skhiri-Hafaidhia
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -e . gymnasium stable-retro pygame edge-tts
+pip install -e ".[play,voices]"
 ```
 
 `espeak-ng` is the simple robot voice used when no voice pack is given. `edge-tts` and `ffmpeg`
@@ -99,7 +101,6 @@ Cue models in `models/`:
 | `cues075_gp.pt` | word cues | 0.75 s (measured on a blind player) | **default**: finished 20/20 test races |
 | `cues03_gap05.pt` | word cues | 0.3 s | mixes "slight" and normal cues; best with `--tones` (beeps) |
 | `cues05_gap08_gp.pt` | word cues | 0.5 s | if you react fast |
-| `cues075_long.pt` | word cues | 0.75 s | previous version (17/20) |
 | `tone04.pt`, `tone05.pt` | continuous tones | 0.4 s / 0.5 s | see "Continuous tones" below |
 
 Each cue is a **short steer, not "keep turning"**:

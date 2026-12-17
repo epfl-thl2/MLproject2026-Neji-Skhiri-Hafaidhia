@@ -1,9 +1,7 @@
-"""Convert confident predictions to rate-limited audio cues."""
+"""Turn a driving model's predictions into rate-limited cues (used by scripts/advice_video.py)."""
 
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
-import wave
 import math
 
 from kart_assist.labels import Prediction, Steering
@@ -134,52 +132,3 @@ class GradedCuePolicy:
             return None
         self.last_cue, self.last_time = cue, timestamp
         return cue
-
-
-class TonePlayer:
-    """Play brief, distinct tones. Headphones are optional."""
-
-    def __init__(self) -> None:
-        import numpy as np
-        import sounddevice as sd
-
-        self.sd = sd
-        self.sample_rate = 44100
-        time = np.arange(int(self.sample_rate * 0.12)) / self.sample_rate
-        envelope = np.sin(np.pi * np.arange(len(time)) / len(time)) ** 2
-        self.tones = {}
-        for label, frequency in [(Steering.LEFT, 440), (Steering.STRAIGHT, 660), (Steering.RIGHT, 880)]:
-            signal = 0.15 * envelope * np.sin(2 * np.pi * frequency * time)
-            self.tones[label] = signal.astype(np.float32)
-
-    def play(self, steering: Steering) -> None:
-        self.sd.play(self.tones[steering], self.sample_rate, blocking=False)
-
-    def close(self) -> None:
-        self.sd.stop()
-
-
-class WavCuePlayer:
-    """Play pre-recorded speech from left.wav, straight.wav and right.wav."""
-
-    def __init__(self, directory: Path) -> None:
-        import numpy as np
-        import sounddevice as sd
-
-        self.sd = sd
-        self.clips = {}
-        for label in Steering:
-            path = directory / f"{label.value}.wav"
-            with wave.open(str(path), "rb") as file:
-                if file.getsampwidth() != 2 or file.getnchannels() not in (1, 2):
-                    raise ValueError(f"{path}: use 16-bit mono or stereo PCM WAV.")
-                samples = np.frombuffer(file.readframes(file.getnframes()), dtype="<i2")
-                samples = samples.reshape(-1, file.getnchannels()).astype(np.float32) / 32768
-                self.clips[label] = (samples, file.getframerate())
-
-    def play(self, steering: Steering) -> None:
-        samples, sample_rate = self.clips[steering]
-        self.sd.play(samples, sample_rate, blocking=False)
-
-    def close(self) -> None:
-        self.sd.stop()

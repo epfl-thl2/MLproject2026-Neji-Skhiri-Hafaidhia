@@ -1,6 +1,6 @@
 """Let a trained model drive Super Mario Kart in stable-retro and measure how it does.
 
-Run from Ubuntu (WSL), in the project environment, from the repository root:
+Run in the project environment (Linux, WSL or macOS), from the repository root:
     python scripts/drive_retro.py --checkpoint models/sqrt_shift0.pt
     python scripts/drive_retro.py --checkpoint models/sqrt_shift0.pt --live      # also watch it live
 

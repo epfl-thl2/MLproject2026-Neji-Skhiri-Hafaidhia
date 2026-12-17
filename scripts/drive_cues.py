@@ -11,13 +11,14 @@ as in training. Outputs, in runs/drive/cues/ by default:
                            cues as sound (spoken with --speech, otherwise tones; headphones:
                            left cues in the left ear, right cues in the right ear)
 
-Usage (WSL / Linux, from the repository root):
-    python scripts/drive_cues.py --checkpoint runs/rl/cues05_v1/best.pt
-    python scripts/drive_cues.py --checkpoint runs/rl/cues05_v1/best.pt --speech --delay 0.5
+Usage (Linux, WSL or macOS, from the repository root):
+    python scripts/drive_cues.py --checkpoint models/cues075_gp.pt
+    python scripts/drive_cues.py --checkpoint models/cues075_gp.pt --speech --state MarioCircuit_M_50cc
+    python scripts/drive_cues.py --checkpoint models/tone05.pt --seed 3 --delay-jitter 0.1
     python scripts/drive_cues.py --checkpoint models/stack2_all.pt --delay 0   # baseline
 
-Speech needs espeak-ng (sudo apt install espeak-ng) or --audio-dir with
-slight_left.wav, left.wav, hard_left.wav (and the same for right). Video needs ffmpeg.
+Speech needs espeak-ng or --audio-dir with slight_left.wav, left.wav, hard_left.wav
+(and the same for right). Video needs ffmpeg. Tone models get a tone soundtrack.
 """
 
 import argparse

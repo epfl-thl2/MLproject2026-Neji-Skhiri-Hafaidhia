@@ -1,96 +1,73 @@
 # Mario Kart Assist
 
-**Learning to drive Super Mario Kart, then coaching blind and low-vision players**  
-EPFL Machine Learning Project (2026)
+**Learning audio guidance for blind Super Mario Kart players**
+EPFL Machine Learning project (2026) · Youssef Neji, Ghaith Skhiri, Amine Hafaidhia
 
-## Overview
-
-Video games often rely on visual information that blind and low-vision players cannot access. This project trains a model to drive **Super Mario Kart (SNES, 1992)** from the game screen, and then turns the model's driving decisions into short audio instructions such as **"left"**, **"right"** and **"straight"** for a human player who keeps full control of the game.
-
-The model learns in two stages:
-
-1. **Imitation learning.** A convolutional network learns to copy human driving from recorded (frame, controller input) pairs.
-2. **Reinforcement learning.** The imitation policy is used as the starting point for an agent that keeps improving by playing the game itself, rewarded for progress along the track.
-
-The resulting policy does not play the game for the user. Its predicted actions are converted into timed audio cues.
-
-## System architecture
+Racing games are almost entirely visual. This project trains a model to drive **Super Mario Kart (SNES, 1992)** from the screen, then uses reinforcement learning a second time to learn **what to tell a human player, and when**, so that the player can steer without seeing the screen. The player keeps full control: the model only gives audio cues.
 
 ```mermaid
-flowchart TD
-    A[Human gameplay in Mesen] --> B[Frames and controller inputs]
-    B --> C[Imitation learning: CNN policy]
-    C --> D[RL fine-tuning in stable-retro]
-    D --> E[Trained driving policy]
-    E --> F[Action probabilities]
-    F --> G[Cue policy: confidence and timing]
-    G --> H[Audio guidance]
-    H --> I[Player]
-    J[Optional: iPhone camera of TV] -.-> F
+flowchart LR
+    A[Human races<br/>recorded in Mesen] --> B[Imitation CNN]
+    B --> C[RL driving<br/>PPO in stable-retro]
+    C --> D[Cue policy<br/>PPO with a simulated,<br/>delayed player]
+    D --> E[Audio cues:<br/>words, beeps or tones]
+    E --> F[Human player]
 ```
 
-The system has three main components:
+## How it works
 
-- **Driving policy:** a CNN that maps a game frame to a driving action, trained first by imitation and then improved with reinforcement learning.
-- **Advice layer:** converts the policy's action probabilities into spoken commands or distinct tones, with confidence filtering and controlled repetition so the player is not overwhelmed.
-- **Optional camera input:** if time allows, the same policy is fed with iPhone footage of a TV instead of emulator frames.
+1. **Imitation learning.** A small CNN (155k parameters, two stacked frames) learns left / straight / right from 48 recorded races on Mario Circuit 1.
+2. **RL driving.** PPO fine-tunes it in [stable-retro](https://github.com/Farama-Foundation/stable-retro), rewarded for track progress and penalised for walls and leaving the road. It is also trained with a reaction delay, so it learns to steer early.
+3. **Learning the cues.** The cue policy does not steer: it speaks to a **simulated player** who reacts after a delay (with human-like variability). RL learns how often and how early to speak. Three designs were compared:
+   - **word cues** ("left", "hard right"), each a short steer;
+   - **held word cues** ("left" until "straight"), a negative result;
+   - **continuous tones**: a low tone in the left ear while you should steer left, a high tone in the right ear for right, silence for straight.
+4. **Human tests.** `scripts/play_human.py` runs the game in a window with the screen shown or black, plays the cues, and measures race time, wall contacts and the player's reaction times.
 
-## Data collection
+## Main results
 
-Demonstrations are recorded in the Mesen 2.2.0 emulator. Each race is recorded as a movie and replayed with a Lua export script that saves screenshots and the controller state for every sampled frame. Initial collection uses Time Trial mode on Mario Circuit 1 with fixed game and emulator settings, so that steering depends only on the track and not on opponents or items.
+Twenty test races per model (10 Time Trial, 10 Grand Prix with 7 opponents), with a simulated player whose reaction time varies:
 
-Players drive naturally, including braking, hopping and releasing the accelerator. The export script records every pressed button, so the action space can be extended beyond steering without re-recording.
+| Model | Player reacts in | Finished | Median time (TT / GP) | Off-road | Wall hits |
+|---|---|---|---|---|---|
+| Word cues `cues075_gp` | 0.75 s | **20/20** | 104 / 108 s | 0.60 | 30 |
+| Word cues | 0.5 s | 19/20 | 100 / 106 s | 0.56 | 17 |
+| Tones `tone05` | 0.5 s | 18/20 | 96 / 101 s | 0.43 | 8 |
+| Tones `tone04` | 0.4 s | 19/20 | **95 / 100 s** | **0.38** | **5** |
 
-Every recording has a unique session identifier. Complete sessions are assigned to training or validation splits to avoid leakage between near-identical consecutive frames. The dataset includes normal driving, steering corrections and recoveries.
+- Word cues stay reliable at the 0.75 s reaction time measured on a blind player, but need about 30 cues per minute.
+- Tones, which people react to faster, roughly halve wall contacts and time off the road at equal reaction time.
+- Driving on its own, the RL model finishes a Time Trial in 77.2 s (our best human race: 74.1 s).
 
-## Machine learning approach
+The full method and results are in the project report.
 
-### Stage 1: imitation learning (behavioural cloning)
+## Repository map
 
-The baseline is a supervised CNN that classifies the steering action (left, straight, right) from a single frame, trained with class-weighted cross-entropy. Additional heads for accelerate and hop can be added from the recorded button data. It is compared against a majority-class baseline on unseen sessions.
+```text
+src/kart_assist/      library: data, CNN, training, evaluation, RL environment (rl.py), cue learning (cues.py)
+scripts/              command-line tools: recording helpers, RL training, driving tests, human play, voices
+scripts/mesen/        Lua scripts to export screenshots and button presses from Mesen
+configs/              training configurations (baseline.toml = final imitation settings)
+data/splits.csv       fixed train / validation / test assignment of every recorded race
+models/               final checkpoints (imitation, RL driving and cue models)
+integration/          Super Mario Kart integration for stable-retro (start states, memory map; no ROM)
+audio_cues/f1_basic/  ready-made race-engineer voice pack
+tests/                unit tests (python -m pytest)
+```
 
-This stage is a complete result on its own: its predictions can already drive the advice layer.
+| Model in `models/` | What it is |
+|---|---|
+| `stack2_all.pt` | imitation CNN, the starting point of all RL runs |
+| `cluster_v2_best.pt` | RL driving model (77.2 s Time Trial) |
+| `cues075_gp.pt` | word-cue model for a player reacting in 0.75 s (default for play tests) |
+| `cues03_gap05.pt` | word-cue model (0.3 s) that still uses "slight" cues; good with beeps |
+| `cues05_gap08_gp.pt` | word-cue model for 0.5 s |
+| `tone04.pt`, `tone05.pt` | continuous-tone models for 0.4 s and 0.5 s |
 
-### Stage 2: reinforcement learning fine-tuning
+## Getting started
 
-The imitation policy initialises an agent trained with PPO in [stable-retro](https://github.com/Farama-Foundation/stable-retro), a Gymnasium interface to retro emulators, using a Super Mario Kart integration. The reward is based on progress along the track, read from game memory. The RL action space matches the imitation model's output so that its weights can be reused. A penalty for diverging too far from the imitation policy can keep early training stable.
+- **[SETUP.md](SETUP.md)**: installation on Windows, Ubuntu and macOS, and every step of the pipeline (recording, training, RL, cue models, human tests, cluster runs).
+- **[PLAYTEST.md](PLAYTEST.md)**: short guide to play blind with the cues and send back your results.
+- **[data/README.md](data/README.md)**: recording format and naming.
 
-Mesen is used for recording demonstrations; stable-retro is used for RL because it can run many game instances in parallel, faster than real time and without a window. Frames from both emulators must match (256 × 224 SNES output) before the imitation weights are reused.
-
-### Stage 3: from policy to advice
-
-The policy's action probabilities are converted into audio cues. An important research question is how far in advance an instruction must be given to account for inference time, audio playback and the player's reaction time.
-
-## Evaluation
-
-| Aspect | Evaluation criteria |
-| --- | --- |
-| Imitation policy | Accuracy, macro-F1, per-class metrics and confusion matrix on unseen sessions |
-| Driving performance | Lap time, lap completion and off-track events when the policy drives (imitation vs. RL) |
-| Advice quality | Agreement between cues and good driving; cue timing and frequency |
-| Accessibility | Clarity and usefulness of the instructions for players |
-| Optional camera | Performance drop on iPhone footage of the TV |
-
-## Technology stack
-
-- Super Mario Kart (SNES, 1992), Mesen 2.2.0 for demonstrations
-- stable-retro and a PPO implementation for reinforcement learning
-- Python, PyTorch, NumPy and Pillow
-- OpenCV for the optional camera pipeline
-- Short spoken instructions and audio tones for player feedback
-
-## Project status
-
-The project is in its initial development phase. Milestones, in order:
-
-1. Reproducible demonstration collection and a working imitation baseline.
-2. Advice layer driven by the imitation policy.
-3. stable-retro environment with a track-progress reward.
-4. RL fine-tuning from the imitation policy.
-5. Optional: camera-based inference.
-
-## Prototype implementation
-
-The Python prototype lives at the repository root. See the [setup and usage guide](SETUP.md) for installation, Mesen export, training, evaluation and audio assistance. Run the documented commands from the repository root.
-
-The current code implements Stage 1 and the advice layer, with 18 automated tests on synthetic data. The RL stage is not implemented yet. Recordings, ROMs, firmware and trained checkpoints are not included.
+Not included: the game ROM (use your own copy of Super Mario Kart, USA), the raw recordings and intermediate training runs.

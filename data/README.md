@@ -25,9 +25,6 @@ Optional columns include `pressed_buttons`, which is a pipe-delimited list of th
 
 The baseline uses the controller's steering input as its target. `straight` means neither direction is held. Simultaneous left and right inputs are ambiguous and are excluded by the export script. The recording session is the unit of the train/validation split.
 
-Recordings used to test the physical iPhone camera setup must have different session IDs and should be kept apart from baseline training data.
-
-
 Use `python -m kart_assist inspect --data data/raw --check-images` before training to detect unreadable images and review byte-identical files shared by sessions. Paths must remain inside each manifest folder (no absolute paths or `..` components).
 
-Keep final test recordings outside `data/raw` when training on that directory, for example in `data/test-emulator` and `data/test-camera`. The test directories use the same manifest schema. Evaluation checks session IDs against both training and validation IDs stored in new checkpoints. Preserve IDs when moving recordings; renaming a race does not make it an independent test session.
+Test races are marked in `data/splits.csv` and never used for training or model selection. Races kept in a separate folder (same manifest format) can also be scored with `python -m kart_assist evaluate --data <folder>`. Evaluation checks session IDs against both training and validation IDs stored in new checkpoints. Preserve IDs when moving recordings; renaming a race does not make it an independent test session.

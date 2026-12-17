@@ -1,491 +1,241 @@
-# Mario Kart Assist
+# Setup and usage
 
-EPFL Machine Learning project · Screen-based audio assistance for blind and low-vision players.
+This guide installs the project on **Windows**, **Ubuntu** or **macOS** and walks through every step of the pipeline. Run all commands from the repository root with the project environment active.
 
-## Objective
+| Part of the project | Windows | Ubuntu | macOS (Apple Silicon) |
+|---|---|---|---|
+| Recording races (Mesen + Lua) | yes | yes | yes |
+| Data checks, imitation training, evaluation | yes (PowerShell) | yes | yes |
+| stable-retro: RL, driving tests, cue models, human play | in **WSL 2** (Ubuntu) | yes | yes |
+| Voice packs (`make_cue_voices.py`) | in WSL 2 | yes | yes |
 
-Train a model to drive Super Mario Kart (SNES, 1992) from the game screen, then turn its driving decisions into short audio instructions for a blind or low-vision player who keeps full control of the game.
+stable-retro has no native Windows build, so on Windows the game environment runs in Ubuntu under WSL 2. On an Intel Mac stable-retro must be compiled from source ([instructions](https://github.com/Farama-Foundation/stable-retro#installation)).
 
-The model learns in two stages: **imitation learning** from recorded human play in Mesen, then **reinforcement learning** fine-tuning in stable-retro, starting from the imitation weights. The first baseline predicts three classes from a single screen image: **left**, **straight**, and **right**. Using iPhone footage of a TV as input is an optional final improvement.
+## 1. Install
 
-```mermaid
-flowchart TD
-    A[Mesen recordings] --> B[Frame and input export]
-    B --> C[Recording manifests]
-    C --> D[Imitation CNN training]
-    D --> E[RL fine-tuning in stable-retro]
-    E --> F[Driving policy]
-    F --> G[Cue policy]
-    G --> H[Audio cues]
-    H --> I[Player]
-    J[Optional: iPhone video of TV] -.-> F
-```
+Supported Python versions: 3.11 or 3.12.
 
-## Week 1 · Standardize the setup
-
-Agree on the settings below before collecting the dataset. Every group member should use the same configuration.
-
-| Setting | Initial choice |
-| --- | --- |
-| Game | Super Mario Kart (1992), SNES |
-| Region | NTSC (USA ROM); Mesen SNES region setting left on Auto |
-| Emulator | Mesen 2.2.0 for macOS and Windows |
-| Game mode | Time Trial |
-| First track | Mario Circuit 1 |
-| Character | Mario |
-| ROM identity | Matching SHA-256 hash on all three computers |
-| DSP-1 firmware | Matching file hash if required by the emulator |
-| Export frame stride | 6 emulated frames (approximately 10 Hz for NTSC) |
-| Overscan (SNES) | Top 7, Bottom 8, Left 0, Right 0 |
-| Screenshot size | 256 × 224, verified with `smoke_test.lua` |
-| Video filter | None; do not change video settings once collection starts |
-| Key mapping | Free choice per person: the scripts record SNES buttons, not keys |
-
-On macOS:
+### Ubuntu (22.04 / 24.04), and Ubuntu under WSL 2
 
 ```bash
-shasum -a 256 /path/to/game.sfc
-```
-
-On Windows PowerShell:
-
-```powershell
-Get-FileHash "C:\path\to\game.sfc" -Algorithm SHA256
-```
-
-### Acceptance checklist
-
-- [ ] All three computers can start the pinned version of Mesen.
-- [ ] ROM hashes and firmware hashes (if applicable) match.
-- [ ] Everyone can finish a Time Trial with the agreed track and character.
-- [ ] A movie recording made on macOS replays correctly on Windows, or vice versa, with the same race outcome and finishing time.
-- [ ] The Lua smoke test succeeds on each computer, including during movie playback.
-- [ ] `smoke_test.png` is 256 × 224 on each computer.
-- [ ] A Git repository and shared storage folder have been created for the group.
-
-## Repository layout
-
-```text
-mario-kart-assist/
-├── .gitignore
-├── README.md
-├── pyproject.toml
-├── configs/
-│   └── baseline.toml
-├── data/
-│   ├── README.md
-│   ├── raw/                 # Screenshots and manifests (ignored)
-│   └── processed/           # Optional derived datasets (ignored)
-├── models/                  # Saved checkpoints and metrics (ignored)
-├── scripts/mesen/
-│   ├── smoke_test.lua
-│   └── export_session.lua
-├── src/kart_assist/
-│   ├── __init__.py
-│   ├── __main__.py
-│   ├── cli.py
-│   ├── config.py
-│   ├── labels.py
-│   ├── manifest.py
-│   ├── preprocessing.py
-│   ├── dataset.py
-│   ├── model.py
-│   ├── evaluation.py
-│   ├── telemetry.py
-│   ├── training.py
-│   ├── inference.py
-│   ├── video.py
-│   └── audio.py
-└── tests/
-    ├── test_manifest.py
-    ├── test_audio.py
-    ├── test_cli.py
-    ├── test_evaluation.py
-    ├── test_telemetry.py
-    ├── test_video.py
-    └── test_model.py
-```
-
-## Main classes
-
-| Module | Class | Responsibility |
-| --- | --- | --- |
-| `config.py` | `TrainingConfig` | Training parameters from TOML |
-| `labels.py` | `Steering`, `Prediction` | Shared action vocabulary and confidence |
-| `manifest.py` | `FrameSample` | One screenshot, action and recording session |
-| `preprocessing.py` | `FramePreprocessor` | Convert images to normalized RGB tensors |
-| `dataset.py` | `SteeringDataset` | Load frame/action pairs for PyTorch |
-| `model.py` | `SteeringCNN` | Predict three steering classes |
-| `inference.py` | `SteeringPredictor` | Load a trained checkpoint and predict from an image |
-| `video.py` | `VideoSource` | Read camera, stream or video-file frames |
-| `video.py` | `ScreenRectifier` | Correct TV perspective using manually calibrated corners |
-| `audio.py` | `CuePolicy` | Filter uncertain predictions and limit repeated cues |
-| `audio.py` | `TonePlayer`, `WavCuePlayer` | Play brief tones or prerecorded spoken commands |
-
-The training module handles training, class weights, validation metrics and checkpoint saving. The manifest module splits by recording session to prevent neighboring frames from the same race appearing in both training and validation.
-
-## Python environment
-
-Use Python 3.11, 3.12 or 3.13 across the group (tests verified on 3.13). From the repository root:
-
-### macOS / Linux
-
-```bash
+sudo apt update
+sudo apt install -y python3 python3-venv python3-pip git ffmpeg espeak-ng
+git clone git@github.com:epfl-thl2/MLproject2026-Neji-Skhiri-Hafaidhia.git
+cd MLproject2026-Neji-Skhiri-Hafaidhia
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[live]'
+pip install --upgrade pip
+pip install -e ".[rl,play,voices]"
 ```
 
-### Windows PowerShell
+- `ffmpeg` writes the driving-test videos and decodes the natural voices; `espeak-ng` is the fallback voice.
+- If your Ubuntu's Python is older than 3.11, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and create the environment with `uv venv .venv --python 3.12`, then `uv pip install -e ".[rl,play,voices]"`.
+- PyTorch installs the CPU or CUDA build automatically on Linux. For a specific CUDA version see [pytorch.org](https://pytorch.org/get-started/locally/).
 
-```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e ".[live]"
+### Windows
+
+1. **Python** for the recording helpers and imitation training: install Python 3.12 from [python.org](https://www.python.org/downloads/windows/) (tick "Add python.exe to PATH"). In PowerShell, from the repository folder:
+   ```powershell
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   python -m pip install -e .
+   ```
+2. **WSL 2 with Ubuntu** for everything that uses stable-retro. In an administrator PowerShell, run `wsl --install`, restart, and open "Ubuntu" from the Start menu ([Microsoft guide](https://learn.microsoft.com/windows/wsl/install)). Windows 11 (or Windows 10 21H2+) shows Linux windows directly (WSLg), which `play_human.py --screen show` and `drive_retro.py --live` need. Then follow the **Ubuntu** steps above inside WSL. The repository can stay on the Windows drive: in WSL it is under `/mnt/c/Users/<you>/...`.
+3. **Sound from WSL arrives late** (hundreds of milliseconds). For human tests, play the sound from Windows instead: keep the Windows Python above and run `py scripts\cue_speaker_windows.py` in PowerShell (nothing to install), then add `--windows-audio` to `play_human.py` in WSL.
+
+### macOS (Apple Silicon)
+
+Install [Homebrew](https://brew.sh), then:
+
+```bash
+brew install python@3.12 git ffmpeg espeak-ng
+git clone git@github.com:epfl-thl2/MLproject2026-Neji-Skhiri-Hafaidhia.git
+cd MLproject2026-Neji-Skhiri-Hafaidhia
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -e ".[rl,play,voices]"
 ```
 
-The `live` extra installs OpenCV and sounddevice. For training only, use `python -m pip install -e .`. The default device selection uses CUDA when available, Apple MPS when available, and otherwise CPU. Set `device = "cpu"` in `configs/baseline.toml` if hardware acceleration causes problems.
+PyTorch uses the Apple GPU (MPS) when available; everything also runs on CPU.
+
+### Optional extras
+
+| Extra | Installs | Needed for |
+|---|---|---|
+| (base) | torch, numpy, Pillow | data checks, imitation training, evaluation |
+| `rl` | gymnasium, stable-retro | RL training, driving tests, cue models |
+| `play` | `rl` + pygame | `play_human.py` |
+| `voices` | edge-tts | natural voice packs (`--engine edge`, needs ffmpeg and internet) |
 
 Check the installation:
 
 ```bash
 python -m kart_assist --help
-python -m unittest discover -s tests -v
+pip install pytest
+python -m pytest            # tests needing the game are skipped until section 2 is done
 ```
 
-The tests cover synthetic training and checkpoint reload, held-out evaluation and leakage rejection, metrics, image auditing, cue stability, calibration, camera disconnection, and silent inference on a generated video. Synthetic tests verify the pipeline; they do not establish gameplay accuracy.
+## 2. Game files for stable-retro
 
-## Mesen smoke test
-
-1. Open the game in Mesen and enter a race.
-2. Open the Lua scripting window, load `scripts/mesen/smoke_test.lua`, and enable script I/O for this script.
-3. Start the script with F5 and press left, right and the accelerator.
-4. Check that the script log reports the pressed buttons and the path to `smoke_test.png`.
-5. Open the saved screenshot and confirm that it displays the expected game screen.
-
-Run the same test during movie playback to verify that recorded controller inputs are visible to the Lua API. The script uses the [Mesen 2 Lua API](https://github.com/SourMesen/Mesen2/blob/master/UI/Debugger/Documentation/LuaDocumentation.json).
-
-## Data collection pilot (after Week 1)
-
-1. Record two or three complete Time Trial races with the agreed settings. Drive naturally: there is no need to hold the accelerator at all times. The export records every pressed button in `pressed_buttons`, so accelerate, brake and hop can become extra outputs later without re-recording.
-2. Load `scripts/mesen/export_session.lua`. Set `SESSION_ID` to a unique name for the race, such as `amine_mariocircuit1_001`.
-3. Start the script during race gameplay and stop it at the finish. Try exporting during replay once the smoke test confirms input playback support. The script writes PNG screenshots and a CSV of observed button states and steering labels to the folder printed in the log.
-4. Move each session's files into `data/raw/<session_id>/` with `python scripts/move_session.py <session_id>`. It finds Mesen's export folder, moves the manifest and screenshots, and checks that they match.
-5. Run `python scripts/filter_sessions.py`. It copies each new session to `data/processed/<session_id>/`, keeping only frames where the race timer is running (no countdown, no finish screen). `data/raw/` is never modified; use `--force` to rebuild everything after changing the filter.
-6. Manually examine a series of frames and their labels. Confirm direction mapping, frame/input alignment and exclusion of menus before scaling up collection.
-
-The export script is a starter implementation. Verify it in the chosen Mesen release on both operating systems before collecting the full dataset.
-
-See [data/README.md](data/README.md) for the CSV format and naming convention.
+stable-retro needs the game integration and the ROM. The ROM is not in this repository: use your own copy of **Super Mario Kart (USA)**.
 
 ```bash
-python -m kart_assist inspect --data data/processed --check-images
+# integration: memory map, rewards and start states (Time Trial MarioCircuit_M, Grand Prix MarioCircuit_M_50cc, ...)
+RETRO=$(python -c "import stable_retro, os; print(os.path.dirname(stable_retro.__file__))")
+mkdir -p "$RETRO/data/stable/SuperMarioKart-Snes"
+cp -R integration/SuperMarioKart-Snes/. "$RETRO/data/stable/SuperMarioKart-Snes/"
+
+# ROM: put the .sfc file alone in a folder, then
+python -m stable_retro.import /path/to/folder/with/the/rom      # prints "Imported 1 games"
+
+# check: drives 10 s and prints lap, speed and position read from memory
+python scripts/retro_check.py
 ```
 
-This checks for missing screenshot files, invalid labels and duplicate session/frame pairs, and shows class counts. `--check-images` additionally decodes every screenshot, reports image dimensions and per-session counts, and flags byte-identical images across sessions. Review these flags before training: copied recordings can leak across splits, while identical static frames may be legitimate. Training requires at least two distinct sessions and all three action classes in the training split.
+"Imported 0 games" means a different version of the ROM (it must be the USA one, see `integration/SuperMarioKart-Snes/rom.sha`). The integration is based on [gym-SuperMarioKart-Snes](https://github.com/esteveste/gym-SuperMarioKart-Snes), with the extra start states used in this project.
 
-## Train, validation and test split
+## 3. Recording races (Mesen)
 
-Every session belongs to exactly one split, recorded in `data/splits.csv` (kept in git so the whole team uses the same split):
+Demonstrations are recorded in [Mesen 2](https://www.mesen.ca) (Windows, Linux, macOS) with these fixed settings: Super Mario Kart (USA), Time Trial, Mario Circuit 1, Mario, no video filter, overscan top 7 / bottom 8. Check that everyone uses the same ROM (`shasum -a 256 game.sfc` on macOS/Linux, `Get-FileHash game.sfc` in PowerShell).
 
-```
-session_id,split,driver,style
-neji_mariocircuit1_001,train,neji,clean
-neji_mariocircuit1_005,validation,neji,messy
-```
+1. **Smoke test.** Start a race, open *Debug > Script Window*, load `scripts/mesen/smoke_test.lua`, allow script I/O, run it (F5) and press left/right: the log shows the buttons and saves `smoke_test.png` (must be 256 × 224).
+2. **Record.** Load `scripts/mesen/export_session.lua`, set `SESSION_ID` to a unique name such as `amine_mariocircuit1_001`, start it at the beginning of the race and stop it at the finish. It saves a screenshot every 6 frames (0.1 s) and a CSV with the buttons held.
+3. **Bring the race into the project**, filter it and assign it to a split:
+   ```bash
+   python scripts/move_session.py amine_mariocircuit1_001    # from Mesen's export folder to data/raw/
+   python scripts/filter_sessions.py                         # keeps only frames while the race timer runs -> data/processed/
+   python scripts/update_splits.py                           # assigns new races to train / validation / test
+   python scripts/update_splits.py --messy <session_id>      # for races with deliberate mistakes
+   python -m kart_assist inspect --data data/processed --check-images
+   ```
+   Commit `data/splits.csv` so the whole team trains on the same split. The format of a recording is described in [data/README.md](data/README.md).
 
-- **train**: used to fit the model.
-- **validation**: used to pick the best epoch and compare runs.
-- **test**: never used during training. Scored only with `evaluate --split test`, a few times, for the final numbers.
+The 48 races used for the report (35 clean, 13 messy) are split 31 / 9 / 8 into train / validation / test.
 
-Splits are assigned by a fixed rule, not by hand: within each driver and style, races take turns through *train, validation, train, test, train, train* (about 67 / 17 / 17%). A session never changes split once assigned, so runs stay comparable as data grows. `style` is `clean` or `messy` (deliberate off-track or wall hits), so results can be reported per style.
-
-### Each time you add races
+## 4. Imitation learning
 
 ```bash
-python scripts/move_session.py <session_id>          # once per new race
-python scripts/filter_sessions.py                    # builds data/processed for new races
-python scripts/update_splits.py                      # assigns new races (all clean)
-python scripts/update_splits.py --messy <session_id> # instead, for races with deliberate mistakes
-git add data/splits.csv && git commit -m "Add sessions to splits"
+python -m kart_assist train --data data/processed --config configs/baseline.toml --output models/stack2_all.pt
+python -m kart_assist evaluate --checkpoint models/stack2_all.pt --data data/processed --split test
+python scripts/compare_runs.py                   # one table of every models/*.metrics.json
 ```
 
-Teammates pull the updated `data/splits.csv` before training. Training refuses to run if a session in the data folder is missing from the file.
+`configs/baseline.toml` holds the final settings: two stacked frames, square-root class weights, 10 epochs. `configs/experiments/` holds the variants compared in the report (class weighting, label shift to anticipate, 3 stacked frames, an extra hop output). Training selects the epoch with the best validation macro-F1 and saves a `.metrics.json` report next to the checkpoint. Evaluation refuses races the model was trained or selected on.
 
-## Train the first model
+Other tools:
 
 ```bash
-python -m kart_assist train --data data/processed --config configs/baseline.toml --output models/baseline.pt
+python -m kart_assist predict --checkpoint models/stack2_all.pt --image frame.png
+python scripts/explain.py --checkpoint models/stack2_all.pt     # Grad-CAM: where the model looks
 ```
 
-With `configs/baseline.toml`, training reads `data/splits.csv`: train sessions are fitted, validation sessions select the best epoch, and test sessions are left out. The report adds `validation_by_style` (scores of the best epoch on clean and messy races separately) and lists the excluded test sessions. Without `--config`, a random 20% session split is used instead.
-
-To continue from an earlier model instead of a random one (a warm start), add `--init`:
+## 5. Driving tests and RL driving (stable-retro)
 
 ```bash
-python -m kart_assist train --data data/processed --config configs/baseline.toml --init models/baseline_v2.pt --output models/v3.pt
+python scripts/drive_retro.py --checkpoint models/stack2_all.pt               # one 5-lap Time Trial, video + summary
+python scripts/drive_retro.py --checkpoint models/stack2_all.pt --live        # also watch it
+python scripts/drive_retro.py --checkpoint models/stack2_all.pt --state MarioCircuit_M_50cc   # Grand Prix
+python scripts/drive_retro.py --checkpoint models/stack2_all.pt --delay 0.3   # decisions reach the kart 0.3 s late
+python scripts/compare_drives.py                                              # table of all driving tests
 ```
 
-Training refuses a starting model that was trained on any current validation or test race (directly or through the model it started from), or that used a test race to pick its epoch. `--output` must be a new file. Use warm starts for quick updates after adding races; train from scratch when comparing settings, so differences come from the change being tested.
+Outputs go to `runs/drive/`. `--controller stable` adds a hysteresis filter on the steering probabilities (see `src/kart_assist/control.py`).
 
-### Experiments: class weights and label shift
-
-Two settings in the training configuration change what the model learns:
-
-- `class_weighting`: `"inverse"` (default) weights each class by its inverse frequency; `"sqrt"` is gentler (fewer false turns); `"none"` uses equal weights.
-- `label_shift`: pair each screenshot with the input made this many sampled frames later (1 = 0.1 s). The model then predicts the upcoming input, which is what timed audio advice needs. Evaluation applies the same shift automatically.
-
-`configs/experiments/` holds one config per combination (`inverse` or `sqrt`, shift 0 to 3); `baseline_v2` is the `inverse`, shift 0 reference. Run them all from scratch and compare:
-
-```powershell
-Get-ChildItem configs\experiments\*.toml | ForEach-Object { python -m kart_assist train --data data\processed --config $_.FullName --output "models\$($_.BaseName).pt" }
-python scripts/compare_runs.py
-```
-
-`compare_runs.py` prints one table of every `models/*.metrics.json`, sorted by validation macro-F1, with per-class F1, right-turn precision and clean/messy scores. Differences below about 0.02 are within run-to-run noise.
-
-A third setting, `frame_stack` (1 to 4), gives the model the last screenshots, 0.1 s apart, stacked together, so it can see motion (speed, rotation, being stuck). The first frames of a race are padded by repeating the earliest one. Stacked models must receive one frame per 0.1 s at prediction time, which the driving test and the live assistant do. Training reads 2 to 3 times more images, so it takes longer. `configs/experiments/sqrt_shift0_stack2.toml` and `sqrt_shift0_stack3.toml` compare stacking against `sqrt_shift0`.
-
-`frame_stack = 2` with `sqrt` weights is now the reference (`configs/baseline.toml`): offline it ties `sqrt_shift0`, but in the driving test it finished 5 laps in 1:34.9 instead of 2:37.1 (the single-frame model got stuck on a pipe).
-
-`predict_hop = true` adds a second output: the probability that the player presses **R or L** (hop / power slide) in that frame. Steering stays a three-class output, so hop models load into all existing tools and warm-starting from a steering-only model works (only the hop layer starts fresh). `hop_loss_weight` (default 1.0) balances the two losses. Reports gain a `hop` block (precision, recall, F1 for "hop"). The driving test presses R when the hop probability is above 0.5.
+RL fine-tuning with PPO:
 
 ```bash
-python -m kart_assist train --data data/processed --config configs/experiments/stack2_hop.toml --output models/stack2_hop.pt --init models/sqrt_shift0_stack2.pt
-python scripts/drive_retro.py --checkpoint models/stack2_hop.pt          # WSL
+python scripts/train_rl.py --init models/stack2_all.pt --name driving_rl --minutes 60 --envs 8
+python scripts/train_rl.py --init models/stack2_all.pt --name delay02 --delay 0.2 --minutes 45 --envs 16
+python scripts/drive_retro.py --checkpoint runs/rl/driving_rl/best.pt
 ```
 
-### Where the model looks
+The policy starts as the imitation model; a critic is trained alone for the first updates and a KL penalty (`--bc-weight`) keeps early updates close to the imitation policy. Reward: +1 per track checkpoint (150 per race), -0.01 per decision, -0.05 per decision off the road, -0.5 per wall contact (`--turn-penalty` for facing the wrong way). Every `--eval-every` updates the policy drives a full race; the best one is saved as `runs/rl/<name>/best.pt` (`last.pt`, `log.csv` and `evaluations.csv` are saved too). Use about one `--envs` per CPU core.
+
+## 6. Learning the cues
+
+`train_rl.py --cues` trains a cue policy against a simulated player (`src/kart_assist/cues.py`):
+
+| Option | Meaning |
+|---|---|
+| `--delay`, `--delay-jitter` | the player's reaction time and its variability per cue (seconds) |
+| `--cue-cost`, `--cue-gap` | cost of each cue, minimum time between two cues the player hears |
+| `--hold-slight/normal/hard`, `--hold-jitter` | word cues: how long the player steers for each level |
+| `--hold` | held word cues ("left" until "straight") |
+| `--tone`, `--release-delay` | continuous tones; reaction time to a tone stopping |
+| `--state A,B,B` | tracks used in training, taken in turn (listing the Grand Prix twice gives it 2/3 of the games) |
+| `--eval-states` | tracks of the test races |
+
+Example, continuing the final word-cue model with Grand Prix-weighted training:
 
 ```bash
-python scripts/explain.py --checkpoint models/sqrt_shift0.pt                 # 12 frames per validation race
-python scripts/explain.py --checkpoint models/sqrt_shift0.pt --mistakes      # only frames it gets wrong
-python scripts/explain.py --checkpoint models/sqrt_shift0.pt --split test --per-race 16
+python scripts/train_rl.py --init models/cues075_long.pt --name cues075_gp --cues --envs 16 --steps 256 \
+  --critic-warmup 5 --eval-every 10 --entropy 0.01 --bc-weight 0.02 --lr 3e-5 \
+  --state MarioCircuit_M,MarioCircuit_M_50cc,MarioCircuit_M_50cc --eval-states MarioCircuit_M,MarioCircuit_M_50cc \
+  --turn-penalty 0.05 --delay 0.75 --cue-gap 1.0 --cue-cost 0.2 --delay-jitter 0.15 --hold-jitter 0.3 --minutes 600
 ```
 
-Grad-CAM heat maps colour in red the areas that pushed the model toward its answer. Results go to `runs/explain/<model>/`: image sheets, `attention.csv` per frame, and `summary.json` with the share of attention on the kart, the road view and the map, compared with each region's size on screen (`attention_vs_size`). A high value on the kart suggests the model copies the kart's lean rather than reading the road. Heat maps are approximate (a coarse grid): read them as "roughly where".
-
-The model uses 128 × 112 RGB input images by default, three convolutional blocks, and a three-class output. Weighted cross-entropy addresses class imbalance. The best validation checkpoint is selected using macro-F1. A JSON report contains accuracy, macro-F1, per-class precision/recall/F1, confusion matrix, the training-set majority-class baseline evaluated on validation, and the train/validation session IDs. Checkpoints embed those session IDs, the training configuration and best epoch.
-
-Compare performance against the majority-class baseline and evaluate on complete unseen race sessions. The pilot verifies the pipeline. Its accuracy will depend on the amount and quality of the recordings.
-
-## Evaluate unseen sessions
-
-Score the test races of the splits file (do not tune settings using these results):
+Test a cue model with the simulated player, and get a video with the cues as sound:
 
 ```bash
-python -m kart_assist evaluate --checkpoint models/baseline.pt --data data/processed --split test --output runs/test-evaluation.json
+python scripts/drive_cues.py --checkpoint models/cues075_gp.pt --speech
+python scripts/drive_cues.py --checkpoint models/tone05.pt --state MarioCircuit_M_50cc --seed 2 --delay-jitter 0.1
 ```
 
-The report includes `per_style` scores. Races kept in separate directories can also be evaluated directly, for example to measure the camera domain gap:
+### How the final models were trained
+
+Each run continues the previous one (`runs/rl/<previous>/best.pt`). The scripts in `scripts/rl_chain*.sh` reproduce the multi-stage chains; a stage whose `last.pt` exists is skipped, so a chain can be restarted after an interruption (`DRY=1` prints the commands).
+
+| Run | From | Key options |
+|---|---|---|
+| `cluster_v1`, `cluster_v2` (`cluster_v2_best.pt`) | `stack2_all.pt` | driving PPO, Time Trial (v2 continues v1) |
+| `delay02_v1`, `delay02_v2` | `stack2_all.pt` | driving PPO, `--delay 0.2` |
+| `cues03_v1` | `delay02_v1` | `--cues --delay 0.3`, no gap |
+| `cues03_gap03` | `cues03_v1` | `--cue-gap 0.3` |
+| `cues03_gap05` ... `cues05_gap08_gp` | | `scripts/rl_chain.sh`: gap 0.5 / 0.8 s, then 0.5 s delay, then Grand Prix |
+| `cues05_var15` | `cues05_gap08_gp` | `scripts/rl_chain_variability.sh`: player variability |
+| `cues075`, `cues075_gap10` | `cues05_var15` | `scripts/rl_chain_reaction.sh`: 0.75 s delay, gap 1.0 s |
+| `cues075_long` | `cues075_gap10` | same options, longer run |
+| `cues075_gp` | `cues075_long` | the command above |
+| `hold03` ... `hold075` | `delay02_v2` | `scripts/rl_chain_hold.sh` (negative result) |
+| `tone04`, `tone05` | `delay02_v2` | `scripts/rl_chain_tone.sh` |
+
+## 7. Human tests
 
 ```bash
-python -m kart_assist evaluate --checkpoint models/baseline.pt --data data/test-emulator --output runs/emulator-evaluation.json
-python -m kart_assist evaluate --checkpoint models/baseline.pt --data data/test-camera --output runs/camera-evaluation.json
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --screen show     # see the game
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --screen blind    # black window
+python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --screen blind --no-cues
 ```
 
-Both commands require labeled manifests. Reports include aggregate and per-session metrics plus a baseline that always predicts the most common **training** class. Confusion-matrix rows are actual labels; columns are predictions, in `left, straight, right` order. Macro-F1 averages all three classes, assigning zero to undefined class scores.
+- Arrow keys (or A / D) steer, accelerate is held for you, Esc quits.
+- `--state MarioCircuit_M_50cc` for the Grand Prix, `--tones` for beeps instead of words (each beep lasts as long as you should steer), `models/tone05.pt` for continuous tones.
+- `--audio-dir audio_cues/f1_basic` adds a race-engineer voice for the start, laps, position and finish, and uses it for the cues of word models.
+- `--latency-test` checks your audio delay (press a key, hear a beep); add `--windows-audio` to test the Windows speaker path.
+- Results go to `runs/human/`: one JSON per attempt (race and lap times, wall contacts, time off the road, every cue and key change, your median reaction times) and a summary line in `attempts.csv`.
 
-Evaluation rejects session IDs used for training **or validation/model selection**. `--allow-overlap` permits diagnostic checks on these sessions or older checkpoints without provenance; such reports are marked `held_out: false`. New IDs alone cannot prove independence: do not rename or copy existing races into the test set. Older checkpoints still support prediction, but need retraining to record provenance and the majority baseline.
+On Windows (WSL), start `py scripts\cue_speaker_windows.py` in PowerShell first and add `--windows-audio`.
 
-## Make a prediction
+The step-by-step protocol for teammates is in [PLAYTEST.md](PLAYTEST.md).
+
+### Voice packs
 
 ```bash
-python -m kart_assist predict --checkpoint models/baseline.pt --image data/raw/example/frame.png
+python scripts/make_cue_voices.py --engine edge --pack f1 --out audio_cues/f1_edge       # Microsoft neural voice, needs internet
+python scripts/make_cue_voices.py --engine espeak --pack f1 --out audio_cues/f1_espeak   # offline, robotic
 ```
 
-Example output format:
+`--pack f1` includes the race-engineer messages, with a radio effect (`--plain` to remove it). Chatterbox (`--engine chatterbox`, open model with an emotion level per line) needs its own environment: see the header of `scripts/make_cue_voices.py`.
 
-```json
-{"steering": "left", "confidence": 0.83}
-```
+## 8. Running on a GPU cluster
 
-## Live camera and audio (optional, last improvement)
-
-The initial inference pipeline runs on a computer and accepts a camera device index, video file, or OpenCV-compatible stream URL. The iPhone-to-computer transport method still needs to be selected and tested with the team's hardware.
-
-For a webcam or connected camera:
+RL is the expensive part: most of the time is spent running emulators, one per CPU core, while the network updates run on the GPU. We used one V100 with 16 CPU cores and 64 GB RAM. On the cluster, install as for Ubuntu, copy the integration and ROM (section 2), then inside `tmux`:
 
 ```bash
-python -m kart_assist live --checkpoint models/baseline.pt --source 0
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1   # one thread per emulator process
+python -u scripts/train_rl.py --init models/stack2_all.pt --name driving_rl --envs 16 --steps 256 --minutes 600 2>&1 | tee runs/driving_rl.log
+VENV=~/venvs/kart bash scripts/rl_chain_tone.sh                     # or a multi-stage chain
 ```
 
-To test using a recorded video:
-
-```bash
-python -m kart_assist live --checkpoint models/baseline.pt --source path/to/video.mp4 --silent
-```
-
-Pass the four TV corners in normalized image coordinates (top-left, top-right, bottom-right, bottom-left) to rectify the screen. Measure the corners in the actual camera frame. The numbers here are examples.
-
-```bash
-python -m kart_assist live --checkpoint models/baseline.pt --source 0 --corners 0.10 0.15 0.90 0.15 0.90 0.85 0.10 0.85
-```
-
-Save a reusable calibration and inspect a rectified preview before using the camera. Obtain `camera-frame.png` from the actual camera framing; the coordinates below remain examples:
-
-```bash
-python -m kart_assist calibrate --image camera-frame.png --corners 0.10 0.15 0.90 0.15 0.90 0.85 0.10 0.85 --output runs/screen.json --preview runs/screen-preview.png
-python -m kart_assist live --checkpoint models/baseline.pt --source 0 --calibration runs/screen.json --stable-frames 2 --metrics runs/live-metrics.json
-```
-
-Recalibrate if the phone or television moves. `--calibration` and inline `--corners` are mutually exclusive. The preview should contain the full game screen in the correct orientation.
-
-Live mode now requires two consecutive confident predictions for the same direction by default. `--stable-frames 1` restores immediate cues. This reduces flicker at the cost of roughly one prediction interval of delay; assess the tradeoff with players. `--min-interval` and `--repeat-interval` control changed and repeated cue spacing. Low-confidence predictions reset the stability counter without bypassing repeat cooldowns.
-
-`--metrics` writes total prediction/cue counts and mean, median, p95 and maximum processing time when playback ends or you press Ctrl+C. Latency statistics cover the most recent 10,000 predictions, from rectification through cue dispatch. They **exclude camera exposure, stream buffering/transport, and physical audio playback delay**; measure camera-to-audio latency separately with the real setup. A disconnected live source reports an error; a video file ends normally at EOF.
-
-By default, directions are communicated as short tones with different pitches. For spoken instructions, place short `left.wav`, `straight.wav` and `right.wav` files (16-bit PCM WAV) in a local `audio_cues/` folder and add `--audio-dir audio_cues`. Use `--silent` to check cue timing with console output. Adjust the confidence threshold and prediction rate with `--confidence` and `--hz`.
-
-## Evaluation and research priorities
-
-- Measure accuracy, macro-F1, and per-class precision or recall as the baseline evolves.
-- Compare performance on unseen emulator sessions and physical iPhone camera recordings. Perspective, glare, lighting, blur and latency can change the input distribution.
-- Investigate whether predicting an upcoming steering action improves instruction timing compared with predicting the current action.
-- Measure camera-to-audio latency.
-- With player feedback, evaluate lap completion, time, off-track events, recovery and instruction comprehension.
-
-## Reinforcement learning stage
-
-Mesen is used to record demonstrations; RL runs in [stable-retro](https://github.com/Farama-Foundation/stable-retro) (Linux or WSL2) with the [gym-SuperMarioKart-Snes](https://github.com/esteveste/gym-SuperMarioKart-Snes) integration, state `MarioCircuit_M` (Time Trial). Its frames match Mesen pixel for pixel after a colour correction that `kart_assist.rl` applies, so imitation weights transfer.
-
-- **Environment** (`src/kart_assist/rl.py`, `KartEnv`): one decision every 6 frames (0.1 s, as in training), accelerator always held, actions = left / straight / right (× hop for hop models). The observation is the same preprocessed, stacked image the imitation model sees.
-- **Reward**: +1 per track checkpoint passed (30 per lap, 150 per race), −0.01 per decision (finish sooner), −0.05 per decision off the road, −0.5 per wall hit. An episode ends after 5 laps, 5 s without progress, or 150 s.
-- **Training** (`scripts/train_rl.py`): PPO with parallel games. The policy starts from the imitation checkpoint, the value estimate is trained alone for the first updates (`--critic-warmup`), and a penalty (`--bc-weight`) keeps the policy close to the imitation model so it improves instead of forgetting. Every few updates the policy drives one full race greedily; the best race (finished, then fastest) is saved.
-
-```bash
-# in WSL, project venv active
-uv pip install gymnasium   # once, if missing
-python scripts/train_rl.py --init models/sqrt_shift0_stack2.pt --name stack2_rl --minutes 120 --envs 8
-python scripts/drive_retro.py --checkpoint runs/rl/stack2_rl/best.pt
-```
-
-Outputs go to `runs/rl/<name>/`: `best.pt` and `last.pt` (normal checkpoints, usable by every other tool), `log.csv` (losses per update) and `evaluations.csv` (greedy race progress, time, off-road share, wall hits). Use as many `--envs` as CPU cores; on a cluster node, 16 to 20.
-
-## Compute resources
-
-The imitation baseline (about 155k parameters, 128 × 112 inputs, under 100k frames) trains on a laptop CPU. GPU access is needed for the RL stage, where most of the cost is running emulator instances in parallel.
-
-Request through the course TAs (Izar, SCITAS's GPU cluster for courses):
-
-| Resource | Per job | Why |
-| --- | --- | --- |
-| GPU | 1 × V100 (32 GB) | PPO updates and imitation experiments; the model is small, so one GPU is enough |
-| CPU cores | 16–20 | One emulator instance per core for parallel environments |
-| RAM | 32–64 GB | Parallel environments and rollout buffers |
-| Storage | about 50 GB | Demonstrations, checkpoints and logs |
-| Total budget | about 150–200 GPU-hours until the deadline | Roughly 20–30 RL runs of 10–20 M frames each, plus imitation experiments |
-
-These are estimates. Measure the environment's frames per second during the environment check and update this table.
-
-## Team workflow
-
-| Workstream | Initial responsibility |
-| --- | --- |
-| Emulator and training data | Recording reproducibility, export and label quality |
-| ML model and evaluation | Dataset, baseline, validation and experiments |
-| RL and advice | stable-retro environment, reward, RL training, audio cues and player testing |
-
-Assign one workstream to each teammate. Everyone contributes recordings once the pilot passes.
-
-Keep code in GitHub or EPFL GitLab, and keep recordings in a shared folder. Initialize Git from the project root with `git init`, then add the remote once the group creates it. Use feature branches, run the tests and review changes before merging. Keep session IDs unique and document important configuration changes.
-
-## Current delivery status
-
-Implemented and covered by automated tests: manifest loading and image auditing, session-based splitting, CNN training, checkpoint prediction, held-out evaluation, majority baseline, saved perspective calibration, cue filtering and local latency reporting.
-
-Also implemented: label shift, frame stacking, hop output, Grad-CAM explanations, the stable-retro driving test and PPO fine-tuning (`scripts/train_rl.py`). Still requires team data or hardware: frame/input alignment verification, real race collection and model training, accessibility testing with players and, optionally, iPhone transport selection and camera-domain evaluation. No real-race accuracy or successful player lap completion has been established by the synthetic tests.
-
-## Driving with a reaction delay
-
-Advice only helps if it still works when the player reacts late. `--delay D` makes each decision reach the kart D seconds after it is made (the kart keeps doing the previous action meanwhile):
-
-```bash
-for d in 0.2 0.3 0.5 1.0; do python scripts/drive_retro.py --checkpoint models/stack2_all.pt --delay $d --no-video; done
-python scripts/compare_drives.py
-```
-
-Results go to `runs/drive/raw_delay<D>s/`, and the summary records `delay_seconds`. In the video, the bottom line shows the decision made now and, after `applied:`, the one acting on the kart. Compare models trained with `label_shift` 0 to 3 at the same delays to see which training anticipates best.
-
-## Learning the cues (RL with a simulated player)
-
-`train_rl.py --cues` trains the advice itself. Every 0.1 s the model chooses a cue: nothing, slight / normal / hard left or right. A simulated player hears it, reacts after `--delay` seconds, holds the direction (`--hold-slight` 0.2 s, `--hold-normal` 0.4 s, `--hold-hard` 0.8 s) and goes back to straight; accelerate is always held. The reward is the usual progress reward minus `--cue-cost` per cue, so the model learns few cues, given early enough for the player's reaction time (code: `src/kart_assist/cues.py`).
-
-The model reuses the driving model's image network, plus a small input saying what was already said and what the player is doing. It starts by cueing what that driving model would do ("slight left" when it would steer left), then RL changes the cues. Train in steps of delay, each continuing the previous cue model:
-
-```bash
-python scripts/train_rl.py --init runs/rl/delay02_v1/best.pt --cues --delay 0.3 --name cues03_v1   --minutes 45 --envs 16 --steps 256 --critic-warmup 5 --eval-every 10 --bc-weight 0.1 --lr 3e-5
-python scripts/train_rl.py --init runs/rl/cues03_v1/best.pt --cues --delay 0.5 --name cues05_v1 ...
-```
-
-Test races print the number of cues per minute next to the race time. To watch and hear a cue model (video with the model's own cues as speech or tones; the simulated player drives):
-
-```bash
-python scripts/drive_cues.py --checkpoint runs/rl/cues05_v1/best.pt --speech
-```
-
-## Playing with the cues (human tests)
-
-`scripts/play_human.py` lets a person play while a cue model talks: the screen shown, blind with cues, or blind without cues. Every attempt is measured and saved in `runs/human/`. The full instructions for teammates on macOS (install, game files, voices, the three conditions, sending results) are in [PLAYTEST.md](PLAYTEST.md). The cue models to test are in `models/`: `cues075_long.pt` (player reacting in about 0.75 s) and `cues05_gap08_gp.pt` (0.5 s).
-
-On Windows with WSL, sound from WSL arrives late. Play it from Windows instead: run `py -3.13 scripts\cue_speaker_windows.py` in PowerShell and add `--windows-audio` to `play_human.py`.
-
-Voices: `scripts/make_cue_voices.py` builds a voice pack (`--engine chatterbox --pack f1` for the race-engineer voice, with a separate emotion level per line), used with `--audio-dir`. Without a pack, cues use espeak-ng.
-
-## Compare raw and stabilized steering
-
-The optional `SteeringController` filters the model's three steering probabilities
-before sending buttons to stable-retro. It does not detect obstacles, check whether
-straight is safe, or change the trained weights. The original argmax controller
-remains the default (`--controller raw`). Hop and accelerator behavior are unchanged.
-
-Run the same checkpoint and start state with both modes in the team's working
-stable-retro environment:
-
-```bash
-python scripts/drive_retro.py --checkpoint models/sqrt_shift0_stack2.pt --state MarioCircuit_M --controller raw
-python scripts/drive_retro.py --checkpoint models/sqrt_shift0_stack2.pt --state MarioCircuit_M --controller stable
-```
-
-Outputs are separated into `runs/drive/raw/` and `runs/drive/stable/`. Each contains
-`<model>.summary.json`, `<model>.decisions.csv`, and (unless `--no-video`) a video.
-Repeated runs in the same directory overwrite that model's outputs: use a distinct
-`--out` directory for each parameter setting or starting condition.
-
-The initial, untuned controller settings are:
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--enter-margin` | 0.12 | Start a turn only when its probability exceeds straight by this amount |
-| `--exit-margin` | 0.03 | Release a turn when its advantage over straight falls to this amount or below |
-| `--reversal-margin` | 0.15 | Require the opposite turn to exceed the current turn by this amount before directly reversing; it must also pass the entry rule |
-| `--smoothing-seconds` | 0 | Optional probability EMA time constant; zero disables smoothing |
-| `--reset-gap-seconds` | 0.5 | Clear controller history after a longer gap between decisions |
-
-Hysteresis means a turn needs stronger evidence to begin than to continue.
-Smoothing adds delay, so it is off by default. For an explicit experiment:
-
-```bash
-python scripts/drive_retro.py --checkpoint models/sqrt_shift0_stack2.pt --controller stable --smoothing-seconds 0.1 --out runs/drive/stable_smooth_01
-```
-
-Decision CSVs include raw `p_left`, `p_straight`, `p_right`, filtered probabilities,
-`raw_action`, `executed_action`, simulated `time_s`, hop, surface and progress.
-The legacy `action` column means executed action. `confidence` is the model's
-original probability for the executed action, which can differ from the raw
-winner's `raw_confidence`; it is not a probability that the action is safe. Video
-labels display the executed action, `p(exec)`, and raw action.
-
-Summaries record the controller settings, intervention count, raw/executed action
-changes and direct left-to-right or right-to-left reversals. Reversals separated
-by straight are not counted as direct reversals. Raw predictions logged during a
-stable run are predictions on that run's visited states, not a reconstruction of
-what a separate raw-controller race would have done.
-
-Compare completion, progress, race time, off-road/wall time, wall contacts and
-reversals together. Fewer reversals do not establish better driving. Wall contacts
-are not a validated pipe-collision counter. Evaluate several starting situations
-and tune on development runs, not the held-out final test. No gameplay improvement
-is claimed by the synthetic controller tests.
+`--device auto` (the default) uses the GPU when one is visible. Copy `runs/rl/<name>/` back with `rsync` to test the models locally.

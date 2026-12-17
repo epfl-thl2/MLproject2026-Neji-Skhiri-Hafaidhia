@@ -5,7 +5,7 @@ and its sound to runs/human/cue_sounds/. This program watches that file and play
 the sound at once through Windows (winsound, part of Python; nothing to install).
 
 Usage, in PowerShell from the repository folder, BEFORE starting the game in WSL:
-    py -3.13 scripts\\cue_speaker_windows.py
+    py scripts\\cue_speaker_windows.py
 Leave it running; Ctrl+C stops it. A new cue interrupts the previous one.
 Tone models: "tone left" / "tone right" loop until "silence".
 """

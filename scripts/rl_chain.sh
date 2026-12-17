@@ -3,7 +3,7 @@
 # Each stage continues from the previous stage's best.pt. A stage whose last.pt
 # exists is skipped, so the script can be started again after an interruption.
 #
-# Usage, in the job, inside tmux (from /neji/kart):
+# Usage, on the cluster inside tmux, from the repository folder:
 #     bash scripts/rl_chain.sh            # waits for cues03_gap03 to finish, then runs stages 1-4
 #     DRY=1 bash scripts/rl_chain.sh      # only print the commands
 #
@@ -14,7 +14,7 @@
 set -u
 set -o pipefail
 cd "$(dirname "$0")/.."
-[ -f /neji/venvs/kart/bin/activate ] && source /neji/venvs/kart/bin/activate
+[ -n "${VENV:-}" ] && source "$VENV/bin/activate"   # optional, e.g. VENV=~/venvs/kart
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 COMMON="--cues --envs 16 --steps 256 --critic-warmup 5 --eval-every 10 --entropy 0.01 --bc-weight 0.02 --lr 3e-5"

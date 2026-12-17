@@ -7,7 +7,7 @@
 # measured on a blind player), with human variability in the last two stages.
 # Time Trial and Grand Prix mixed; test races use the average player.
 #
-# Usage, in the job, inside tmux (from /neji/kart):
+# Usage, on the cluster inside tmux, from the repository folder:
 #     DRY=1 bash scripts/rl_chain_hold.sh   # only print the commands
 #     bash scripts/rl_chain_hold.sh         # START=... to start from another driving model
 # A stage whose last.pt exists is skipped, so it can be started again after an interruption.
@@ -15,7 +15,7 @@
 set -u
 set -o pipefail
 cd "$(dirname "$0")/.."
-[ -f /neji/venvs/kart/bin/activate ] && source /neji/venvs/kart/bin/activate
+[ -n "${VENV:-}" ] && source "$VENV/bin/activate"   # optional, e.g. VENV=~/venvs/kart
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 COMMON="--cues --hold --cue-gap 0.5 --envs 16 --steps 256 --critic-warmup 5 --eval-every 10 \

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kart-assist"
-version = "0.1.0"
-description = "Screen-based audio steering assistance for retro kart racing"
+version = "1.0.0"
+description = "Learning audio guidance for blind Super Mario Kart players: imitation, RL and learned cues"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,7 +15,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-live = ["opencv-python>=4.9,<5", "sounddevice>=0.4.6,<1"]
+# stable-retro environment, RL training, driving tests and cue models
+rl = ["gymnasium>=0.29", "stable-retro>=0.9.2"]
+# playing yourself with the cues (scripts/play_human.py)
+play = ["gymnasium>=0.29", "stable-retro>=0.9.2", "pygame>=2.5"]
+# natural voice packs (scripts/make_cue_voices.py --engine edge; also needs ffmpeg)
+voices = ["edge-tts>=6.1"]
 
 [project.scripts]
 kart-assist = "kart_assist.cli:main"

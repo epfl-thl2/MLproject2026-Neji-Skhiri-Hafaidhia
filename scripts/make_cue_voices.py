@@ -20,9 +20,9 @@ Voices:
     --engine files    your own recordings: put left.wav, hard_left.wav, ... in --source
                       (record a teammate who agrees, then let this script add the radio effect)
 
-Usage (WSL, venv active, from the repository root):
-    python scripts/make_cue_voices.py --engine kokoro --voice bm_george --out audio_cues/engineer
-    python scripts/play_human.py --checkpoint ... --audio-dir audio_cues/engineer --windows-audio
+Usage (environment active, from the repository root):
+    python scripts/make_cue_voices.py --engine edge --pack f1 --out audio_cues/f1_edge
+    python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --audio-dir audio_cues/f1_edge
 
 --plain skips the radio effect. --speed > 1 speaks faster (shorter words = earlier cues).
 
@@ -87,7 +87,6 @@ NUMBERS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "s
 
 def f1_events() -> dict:
     """Race-engineer messages for play_human.py: start, laps (with position), finish."""
-    # Short lines: real engineers keep it brief, and short lines sound more natural.
     events = {"event_start": "Lights out. Go!", "event_finish": "Chequered flag. Good job."}
     for lap in (2, 3, 4):
         events[f"event_lap{lap}"] = f"Lap {NUMBERS[lap]}."

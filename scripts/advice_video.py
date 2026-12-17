@@ -1,19 +1,19 @@
 """Add the audio advice to a driving-test video: hear what the assistant would say.
 
 Takes the outputs of drive_retro.py (<model>.mp4 and <model>.decisions.csv), feeds
-every decision through the live assistant's cue rules (kart_assist.audio.CuePolicy,
-same defaults as `kart_assist live`) and writes a copy of the video with the cues
+every decision through rule-based cue filtering (kart_assist.audio.CuePolicy: confident,
+stable predictions, limited repetition) and writes a copy of the video with the cues
 as a stereo soundtrack: left cues in the left ear, right cues in the right ear,
-straight cues quieter in the centre.
+straight cues quieter in the centre. This is the hand-made baseline; the learned cue
+models are tested with drive_cues.py.
 
 Usage (from the repository root):
     python scripts/drive_retro.py --checkpoint models/<model>.pt
     python scripts/advice_video.py --run runs/drive/raw/<model>
 
 With --speech, the cues are spoken words ("left", "right", "straight") instead of
-tones: from --audio-dir (left.wav, straight.wav, right.wav, as for `kart_assist live
---audio-dir`) or generated with espeak-ng (sudo apt install espeak-ng). A new cue
-interrupts the previous one, as in the live assistant.
+tones: from --audio-dir (left.wav, straight.wav, right.wav) or generated with
+espeak-ng. A new cue interrupts the previous one.
 
 With --graded, cues say how much to turn, from GradedCuePolicy: "slight left",
 "left" or "hard left" (straight is never announced). As tones: one soft beep,
@@ -147,7 +147,7 @@ def main() -> None:
                                                 else tone(frequency))
         start = int(at * RATE)
         if words:
-            track[start:] = 0   # a new cue interrupts the previous word, as sounddevice does live
+            track[start:] = 0   # a new cue interrupts the previous word
         end = min(start + len(sound), len(track))
         track[start:end, 0] += left * sound[: end - start]
         track[start:end, 1] += right * sound[: end - start]

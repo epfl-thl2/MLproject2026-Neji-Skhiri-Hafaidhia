@@ -1,6 +1,6 @@
 """Fine-tune an imitation model with reinforcement learning (PPO) in stable-retro.
 
-Run from Ubuntu (WSL), Linux or Izar, in the project environment, from the repo root:
+Run in the project environment (Linux, WSL or a GPU cluster), from the repository root:
     python scripts/train_rl.py --init models/sqrt_shift0_stack2.pt --minutes 60
     python scripts/train_rl.py --init models/sqrt_shift0_stack2.pt --minutes 600 --envs 16
 
@@ -9,12 +9,14 @@ the result is a normal checkpoint: drive_retro.py, explain.py and evaluate work
 on it unchanged. Every --eval-every updates, the current policy drives a full
 race greedily; the best race so far is saved.
 
-With --cues, the policy does not steer: it speaks audio cues (none, slight / normal /
-hard left or right) to a simulated player who reacts after --delay seconds and holds
-the direction for --hold-slight / --hold-normal / --hold-hard seconds. Each cue costs
---cue-cost, so the policy learns few, early cues (see src/kart_assist/cues.py). It
-starts from an imitation or RL checkpoint (cueing what that model would do), or
-continues a --cues checkpoint. Use scripts/drive_cues.py to test and hear the result.
+With --cues, the policy does not steer: it gives audio cues to a simulated player who
+reacts after --delay seconds (see src/kart_assist/cues.py). Default: word cues (none,
+slight / normal / hard left or right), each one a short steer of --hold-slight /
+--hold-normal / --hold-hard seconds. --hold: a cue holds until the next one ("straight"
+ends a turn). --tone: a tone in the left or right ear while the player should steer.
+Each cue costs --cue-cost, so the policy learns few, early cues. It starts from a
+driving checkpoint (cueing what that model would do) or continues a cue checkpoint of
+the same kind. Use scripts/drive_cues.py to test and hear the result.
 
 Outputs, in runs/rl/<name>/:
     best.pt / last.pt      checkpoints (best = most progress, then fastest race)
@@ -169,8 +171,8 @@ def main() -> None:
         policy = ActorCritic(frames, hop)
         policy.actor.load_state_dict(source["model_state_dict"])
     policy.to(device)
-    reference = copy.deepcopy(policy).eval()
-    policy.eval()   # dropout off for the whole RL run          # frozen imitation policy for the KL pull
+    reference = copy.deepcopy(policy).eval()   # frozen starting policy for the KL penalty
+    policy.eval()   # dropout off for the whole RL run
     for parameter in reference.parameters():
         parameter.requires_grad_(False)
     optimizer = torch.optim.Adam(policy.parameters(), lr=args.lr)

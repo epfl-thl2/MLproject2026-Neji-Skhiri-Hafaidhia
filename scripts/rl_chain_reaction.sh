@@ -5,7 +5,7 @@
 # holds +-30%), then a longer gap between cues (1.0 s) for fewer cues.
 # Time Trial and Grand Prix mixed; test races use the average player (0.75 s).
 #
-# Usage, in the job, inside tmux (from /neji/kart):
+# Usage, on the cluster inside tmux, from the repository folder:
 #     DRY=1 bash scripts/rl_chain_reaction.sh   # only print the commands
 #     bash scripts/rl_chain_reaction.sh         # starts from cues05_var15 (START=... to change)
 # A stage whose last.pt exists is skipped, so it can be started again after an interruption.
@@ -13,7 +13,7 @@
 set -u
 set -o pipefail
 cd "$(dirname "$0")/.."
-[ -f /neji/venvs/kart/bin/activate ] && source /neji/venvs/kart/bin/activate
+[ -n "${VENV:-}" ] && source "$VENV/bin/activate"   # optional, e.g. VENV=~/venvs/kart
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 COMMON="--cues --envs 16 --steps 256 --critic-warmup 5 --eval-every 10 --entropy 0.01 --bc-weight 0.02 --lr 3e-5 \

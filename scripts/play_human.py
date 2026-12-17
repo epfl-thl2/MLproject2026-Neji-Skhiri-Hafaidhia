@@ -1,4 +1,4 @@
-"""Play Super Mario Kart yourself while the cue model gives spoken advice.
+"""Play Super Mario Kart yourself while a cue model guides you.
 
 The game runs in stable-retro, exactly as in training (same frames for the model),
 in a window at normal speed. You steer with the arrow keys; accelerate is held for
@@ -16,11 +16,16 @@ Three conditions for the experiment:
     --screen blind             black window, cues spoken   (what the project is about)
     --screen blind --no-cues   black window, no help       (baseline)
 
-Usage (WSL with WSLg, venv active, from the repository root):
-    uv pip install pygame                       # once
-    sudo apt install espeak-ng                  # once, for spoken cues
-    python scripts/play_human.py --checkpoint runs/cluster/rl/cues05_gap08_gp/best.pt \
-        --player neji --screen blind
+Word models can also speak as beeps (--tones): each beep lasts as long as you should
+steer. With --audio-dir audio_cues/f1_basic a race-engineer voice adds the start, lap,
+position and finish messages.
+
+Usage (environment active, from the repository root; see SETUP.md and PLAYTEST.md):
+    python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --screen blind
+    python scripts/play_human.py --checkpoint models/tone05.pt --player NAME --screen blind \
+        --state MarioCircuit_M_50cc --audio-dir audio_cues/f1_basic
+On Windows with WSL, add --windows-audio and run scripts/cue_speaker_windows.py with
+Windows Python first: sound played from WSL arrives late.
 
 Keys: LEFT / RIGHT arrows (or A / D) steer, ESC quits (the attempt is still saved).
 The race starts after a 3-second countdown in the window. Results go to
