@@ -212,6 +212,7 @@ python scripts/play_human.py --checkpoint models/cues075_gp.pt --player NAME --s
 - Arrow keys (or A / D) steer, accelerate is held for you, Esc quits.
 - `--state MarioCircuit_M_50cc` for the Grand Prix, `--tones` for beeps instead of words (each beep lasts as long as you should steer), `models/tone05.pt` for continuous tones.
 - `--audio-dir audio_cues/f1_basic` adds a race-engineer voice for the start, laps, position and finish, and uses it for the cues of word models.
+- The game can switch the lower screen from the course map to a rear view (X or Select). The models only saw the map in training, so by default they keep seeing the last map while the rear view is shown (`--no-keep-map` turns this off; the results count these moments in `rear_view_decisions`).
 - `--latency-test` checks your audio delay (press a key, hear a beep); add `--windows-audio` to test the Windows speaker path.
 - Results go to `runs/human/`: one JSON per attempt (race and lap times, wall contacts, time off the road, every cue and key change, your median reaction times) and a summary line in `attempts.csv`.
 

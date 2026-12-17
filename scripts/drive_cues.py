@@ -66,6 +66,9 @@ def main() -> None:
                         help="Player variability: each reaction is --delay +- up to this (s)")
     parser.add_argument("--hold-jitter", type=float, default=0.0, help="Each hold x (1 +- up to this)")
     parser.add_argument("--seed", type=int, default=0, help="Random seed for the player variability")
+    parser.add_argument("--release-delay", type=float, help="Tone models: reaction time to a tone stopping")
+    parser.add_argument("--no-keep-map", action="store_true",
+                        help="Do not replace a rear view in the lower screen by the last course map")
     parser.add_argument("--tone", action="store_true",
                         help="Tone cues (a driving checkpoint starts as tones; cue models keep their kind)")
     parser.add_argument("--hold", action="store_true",
@@ -93,6 +96,8 @@ def main() -> None:
         cue_config.mode = "hold"
     if args.tone:
         cue_config.mode = "tone"
+    if args.release_delay is not None:
+        cue_config.release_delay = args.release_delay
     tone = cue_config.mode == "tone"
     policy, continued = load_cue_policy(source, frames, width, height, cue_config.mode)
     if not continued:
@@ -101,6 +106,7 @@ def main() -> None:
     policy.to(args.device).eval()
 
     env = CueEnv(state=args.state, frames=frames, width=width, height=height, cue=cue_config,
+                 keep_map=not args.no_keep_map,
                  reward=RewardConfig(stuck_seconds=10.0, max_seconds=args.max_seconds))
     video_frames, log = [], []
     shown = {"text": "", "until": -1}

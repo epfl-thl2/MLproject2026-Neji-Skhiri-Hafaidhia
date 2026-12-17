@@ -252,6 +252,9 @@ def main() -> None:
     parser.add_argument("--no-events", action="store_true",
                         help="No race-engineer messages (start, laps, position, finish) even if the "
                              "--audio-dir has them (scripts/make_cue_voices.py --pack f1)")
+    parser.add_argument("--no-keep-map", action="store_true",
+                        help="Give the model the real lower screen even when the game shows the rear "
+                             "view there (by default it keeps seeing the last course map, as in training)")
     parser.add_argument("--no-turn-alert", action="store_true",
                         help="Do not say 'turn around' when the game flags driving the wrong way")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "runs" / "human")
@@ -313,6 +316,7 @@ def main() -> None:
     tone_channel = pygame.mixer.Channel(1)   # tone mode: the looping steering tone
 
     env = CueEnv(state=args.state, frames=frames, width=width, height=height, cue=cue_config,
+                 keep_map=not args.no_keep_map,
                  reward=RewardConfig(stuck_seconds=args.max_seconds, max_seconds=args.max_seconds))
     left, right = env.buttons.index("LEFT"), env.buttons.index("RIGHT")
     held = {"left": False, "right": False, "quit": False}
@@ -482,6 +486,7 @@ def main() -> None:
         "lap_times_s": lap_times, "time_off_road_share": round(info["off_road_share"], 3),
         "wall_contacts": int(info["wall_hits"]), "quit_early": held["quit"],
         "ended_stuck": bool(stuck and not info["finished"]), "turn_around_alerts": alerts,
+        "rear_view_decisions": env.map_replaced,
         "final_position": final_position, "events_played": events_played,
         "cue_mode": cue_config.mode,
         "cues": sum(1 for _, text in cue_log if text != "straight"),

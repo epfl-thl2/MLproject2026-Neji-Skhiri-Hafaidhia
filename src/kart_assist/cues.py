@@ -87,9 +87,10 @@ class CueEnv(KartEnv):
 
     def __init__(self, state: str = "MarioCircuit_M", frames: int = 2, width: int = 128,
                  height: int = 112, reward: RewardConfig | None = None,
-                 cue: CueConfig | None = None, render_mode: str | None = None) -> None:
+                 cue: CueConfig | None = None, render_mode: str | None = None,
+                 keep_map: bool = False) -> None:
         super().__init__(state=state, frames=frames, hop=False, width=width, height=height,
-                         reward=reward, render_mode=render_mode, delay=0.0)
+                         reward=reward, render_mode=render_mode, delay=0.0, keep_map=keep_map)
         self.cue = cue or CueConfig()
         if not 0 <= self.cue.delay <= 5 or self.cue.cost < 0 or self.cue.gap < 0:
             raise ValueError("cue delay must be in [0, 5] s, cost >= 0 and gap >= 0")

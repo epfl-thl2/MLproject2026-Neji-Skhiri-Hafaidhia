@@ -26,6 +26,8 @@ LAPS = 5
 ROAD = {0x40, 0x1E, 0x46, 0x16, 0x10, 0x14, 0x1A}   # road, start line, dirt road, boost, jump, ? box, coin
 WALL = {0x80, 0x82, 0x84}
 STEERING = ("left", "straight", "right")
+LOWER_SCREEN = 115   # first row of the lower screen (course map, or the rear view after X / Select)
+VIEW_CHANGE = 30     # mean pixel change of the lower screen that means it switched view
 
 
 def mesen_colours(frame: np.ndarray) -> np.ndarray:
@@ -65,7 +67,7 @@ class KartEnv(gym.Env):
 
     def __init__(self, state: str = "MarioCircuit_M", frames: int = 2, hop: bool = False,
                  width: int = 128, height: int = 112, reward: RewardConfig | None = None,
-                 render_mode: str | None = None, delay: float = 0.0) -> None:
+                 render_mode: str | None = None, delay: float = 0.0, keep_map: bool = False) -> None:
         import stable_retro
 
         if not 0 <= delay <= 5:
@@ -81,8 +83,25 @@ class KartEnv(gym.Env):
         self.observation_space = gym.spaces.Box(0.0, 1.0, (3 * frames, height, width), np.float32)
         self.history = deque(maxlen=frames)
         self.on_frame = None   # optional callback(frame, frame_count) for every emulated frame
+        # The models were trained with the course map in the lower screen. If the game shows
+        # the rear view instead, keep_map gives the model the last map it saw.
+        self.keep_map = keep_map
+        self.map_view = None
+        self.map_replaced = 0
+
+    def _with_map(self, frame: np.ndarray) -> np.ndarray:
+        lower = frame[LOWER_SCREEN:].astype(np.int16)
+        if self.map_view is None or np.abs(lower - self.map_view).mean() < VIEW_CHANGE:
+            self.map_view = lower
+            return frame
+        self.map_replaced += 1
+        frame = frame.copy()
+        frame[LOWER_SCREEN:] = self.map_view.astype(frame.dtype)
+        return frame
 
     def _observe(self, frame: np.ndarray) -> np.ndarray:
+        if self.keep_map:
+            frame = self._with_map(frame)
         self.history.append(self.preprocess(Image.fromarray(mesen_colours(frame))))
         stack = list(self.history)
         stack = [stack[0]] * (self.frames - len(stack)) + stack
@@ -103,6 +122,7 @@ class KartEnv(gym.Env):
         frame, _ = self.retro.reset()
         frame, _, _, _, info = self.retro.step(np.zeros(len(self.buttons), dtype=np.int8))
         self.history.clear()
+        self.map_view, self.map_replaced = None, 0
         self.frame_count = 0
         self.pending = deque()                 # (frame when it takes effect, buttons)
         self.applied = self._buttons(2 if self.hop else 1)   # accelerate straight, no hop

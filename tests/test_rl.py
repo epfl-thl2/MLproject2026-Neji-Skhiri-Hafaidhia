@@ -72,3 +72,28 @@ class EnvironmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(importlib.util.find_spec("stable_retro") is not None and HAS_GYM,
+                     "stable-retro not installed")
+class KeepMapTests(unittest.TestCase):
+    def test_rear_view_is_replaced_by_the_last_map(self):
+        import numpy as np
+        from kart_assist.rl import LOWER_SCREEN, KartEnv
+        try:
+            env = KartEnv(state="MarioCircuit_M", keep_map=True)
+        except Exception as exc:   # ROM not imported
+            self.skipTest(str(exc))
+        try:
+            env.reset(seed=0)
+            env.map_view, env.map_replaced = None, 0
+            frame = np.full((224, 256, 3), 100, dtype=np.uint8)
+            self.assertIs(env._with_map(frame), frame)            # first lower screen: kept
+            other = frame.copy()
+            other[LOWER_SCREEN:] = 220                            # a different view
+            fixed = env._with_map(other)
+            self.assertTrue((fixed[LOWER_SCREEN:] == 100).all())  # the model still sees the map
+            self.assertTrue((fixed[:LOWER_SCREEN] == other[:LOWER_SCREEN]).all())
+            self.assertEqual(env.map_replaced, 1)
+        finally:
+            env.close()
