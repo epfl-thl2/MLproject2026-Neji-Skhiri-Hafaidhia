@@ -35,8 +35,8 @@ Twenty test races per model (10 Time Trial, 10 Grand Prix with 7 opponents), wit
 | Tones `tone05` | 0.5 s | 18/20 | 96 / 101 s | 0.43 | 8 |
 | Tones `tone04` | 0.4 s | 19/20 | **95 / 100 s** | **0.38** | **5** |
 
-- Word cues stay reliable at the 0.75 s reaction time measured on a blind player, but need about 30 cues per minute.
-- Tones, which people react to faster, roughly halve wall contacts and time off the road at equal reaction time.
+- Word cues stay reliable at the 0.75 s reaction time measured on a blindfolded sighted player, but need about 30 cues per minute.
+- At an equal 0.5 s reaction time, tones roughly halve wall contacts (17 to 8) and cut time off the road from 56% to 43%.
 - Driving on its own, the RL model finishes a Time Trial in 77.2 s (our best human race: 74.1 s).
 
 The full method and results are in the project report.
