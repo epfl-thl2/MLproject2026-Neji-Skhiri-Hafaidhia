@@ -177,10 +177,10 @@ The policy starts as the imitation model; a critic is trained alone for the firs
 | `--state A,B,B` | tracks used in training, taken in turn (listing the Grand Prix twice gives it 2/3 of the games) |
 | `--eval-states` | tracks of the test races |
 
-Example, continuing the final word-cue model with Grand Prix-weighted training:
+Example: the command that produced `cues075_gp`, continuing the earlier run `cues075_long` with Grand Prix-weighted training:
 
 ```bash
-python scripts/train_rl.py --init models/cues075_long.pt --name cues075_gp --cues --envs 16 --steps 256 \
+python scripts/train_rl.py --init runs/rl/cues075_long/best.pt --name cues075_gp --cues --envs 16 --steps 256 \
   --critic-warmup 5 --eval-every 10 --entropy 0.01 --bc-weight 0.02 --lr 3e-5 \
   --state MarioCircuit_M,MarioCircuit_M_50cc,MarioCircuit_M_50cc --eval-states MarioCircuit_M,MarioCircuit_M_50cc \
   --turn-penalty 0.05 --delay 0.75 --cue-gap 1.0 --cue-cost 0.2 --delay-jitter 0.15 --hold-jitter 0.3 --minutes 600

@@ -43,7 +43,7 @@ data/processed/**
 *.mmo
 *.mss
 
-# Models and training outputs
+# Models and training outputs (the final checkpoints in models/ are added with git add -f)
 models/**
 !models/.gitkeep
 runs/
@@ -52,10 +52,7 @@ runs/
 *.ckpt
 *.onnx
 
-# Local audio recordings
+# Generated voice packs (the ready-made pack audio_cues/f1_basic is part of the repository)
 audio_cues/**
-
-
-# Held-out recordings
-data/test-emulator/
-data/test-camera/
+!audio_cues/f1_basic/
+!audio_cues/f1_basic/**
